@@ -1,0 +1,28 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Metric {
+  id              String   @id @default(uuid())
+  source          String
+  date            String   // Storing as string 'YYYY-MM-DD' as per rules, or DateTime
+  campaign        String
+  adset           String?
+  ad              String?
+  impressions     Int
+  reach           Int
+  clicks          Int
+  ctr             Float
+  spend           Float
+  conversions     Int      // User requested conversations, we map it here
+  cost_per_result Float    // User requested cost_per_conversation, we map it here
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([source, date, campaign, adset, ad], name: "metric_unique_constraint")
+  @@map("metrics")
+}
