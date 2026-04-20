@@ -155,4 +155,27 @@ export class MetricsRepository {
       throw error;
     }
   }
+
+  static async getClients() {
+    try {
+      const metricsClients = await prisma.metric.findMany({
+        select: { client: true },
+        distinct: ['client'],
+      });
+      const postsClients = await (prisma as any).post.findMany({
+        select: { client: true },
+        distinct: ['client'],
+      });
+      
+      const allClients = new Set([
+        ...metricsClients.map((c: any) => c.client),
+        ...postsClients.map((c: any) => c.client)
+      ]);
+      
+      return Array.from(allClients).filter(Boolean).sort();
+    } catch (error: any) {
+      logger.error(`Error fetching clients: ${error.message}`);
+      throw error;
+    }
+  }
 }

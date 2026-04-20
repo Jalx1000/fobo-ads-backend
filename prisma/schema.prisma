@@ -11,7 +11,7 @@ model Metric {
   id              String   @id @default(uuid())
   source          String   // e.g., 'meta', 'tiktok', 'facebook', 'instagram'
   platform        String   @default("all") // e.g., 'facebook', 'instagram'
-  client          String   @default("PowerPlate")
+  client          String
   type            String   @default("ad") // 'ad' o 'post'
   date            String   // 'YYYY-MM-DD'
   campaign        String?  // Opcional para posts
@@ -37,7 +37,7 @@ model Metric {
 model OrganicMetric {
   id              String   @id @default(uuid())
   source          String   // 'facebook', 'instagram'
-  client          String   @default("PowerPlate")
+  client          String
   date            String   // 'YYYY-MM-DD'
   followers_count Int      // Total followers/fans
   new_followers   Int      // New followers/fans in that day
@@ -52,7 +52,7 @@ model Post {
   external_id     String   @unique // ID en Meta/TikTok
   source          String   // 'facebook', 'instagram'
   platform        String?  // 'facebook', 'instagram'
-  client          String   @default("PowerPlate")
+  client          String
   title           String?  // Título corto o nombre
   content         String?  @db.Text // Descripción/Caption completa
   author          String?  // Nombre del perfil que publica

@@ -1,5 +1,5 @@
 export class PostsTransformer {
-  static normalizeFacebookPost(post: any, insights: any[]): any {
+  static normalizeFacebookPost(post: any, insights: any[], clientName: string): any {
     const impressions = insights.find((i: any) => i.name === 'post_impressions')?.values?.[0]?.value || 0;
     const reach = insights.find((i: any) => i.name === 'post_impressions_unique')?.values?.[0]?.value || 0;
     const engagedUsers = insights.find((i: any) => i.name === 'post_engaged_users')?.values?.[0]?.value || 0;
@@ -9,10 +9,10 @@ export class PostsTransformer {
       external_id: post.id,
       source: 'facebook',
       platform: 'facebook',
-      client: 'PowerPlate',
+      client: clientName,
       title: post.message ? post.message.substring(0, 50) + '...' : 'Facebook Post',
       content: post.message || '',
-      author: 'PowerPlate Bolivia',
+      author: clientName,
       author_image: null,
       type: post.type || 'post',
       status: post.is_published ? 'published' : 'unpublished',
@@ -27,7 +27,7 @@ export class PostsTransformer {
     };
   }
 
-  static normalizeInstagramPost(media: any, insights: any[]): any {
+  static normalizeInstagramPost(media: any, insights: any[], clientName: string): any {
     const impressions = insights.find((i: any) => i.name === 'impressions')?.values?.[0]?.value || 0;
     const reach = insights.find((i: any) => i.name === 'reach')?.values?.[0]?.value || 0;
     const engagement = insights.find((i: any) => i.name === 'engagement')?.values?.[0]?.value || 0;
@@ -36,10 +36,10 @@ export class PostsTransformer {
       external_id: media.id,
       source: 'instagram',
       platform: 'instagram',
-      client: 'PowerPlate',
+      client: clientName,
       title: media.caption ? media.caption.substring(0, 50) + '...' : 'Instagram Post',
       content: media.caption || '',
-      author: 'PowerPlate Bolivia',
+      author: clientName,
       author_image: null,
       type: media.media_type?.toLowerCase() === 'video' ? 'reel' : 'post',
       status: 'published',

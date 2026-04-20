@@ -15,13 +15,21 @@ export class MetaService {
     try {
       logger.info(`Starting Meta metrics sync from ${startDate} to ${endDate}`);
       
+      const accountName = await this.getAdAccountName();
+      logger.info(`Syncing Ads for account: ${accountName}`);
+
       const rawData = await this.fetchInsights(startDate, endDate);
       logger.info(`Fetched ${rawData.length} records from Meta API`);
 
       const transformedData = MetricsTransformer.transform(rawData);
       
       if (transformedData.length > 0) {
-        await MetaRepository.saveMetrics(transformedData);
+        // Asignar el nombre del cliente a cada registro de publicidad
+        const enrichedAds = transformedData.map(ad => ({
+          ...ad,
+          client: accountName
+        }));
+        await MetaRepository.saveMetrics(enrichedAds);
       } else {
         logger.info('No metrics found to save.');
       }
@@ -33,16 +41,18 @@ export class MetaService {
       // Sincronizar métricas orgánicas y posts si están configuradas
       if (config.META_INSTAGRAM_BUSINESS_ID) {
         const pageToken = pageTokens[config.META_PAGE_ID || ''];
-        logger.info(`Syncing Instagram with token: ${pageToken ? 'FOUND' : 'NOT FOUND'}`);
-        await this.syncInstagramMetrics(endDate, pageToken);
-        await this.syncInstagramPosts(pageToken);
+        const pageName = await this.getPageName(config.META_PAGE_ID || '', pageToken);
+        logger.info(`Syncing Instagram for ${pageName} with token: ${pageToken ? 'FOUND' : 'NOT FOUND'}`);
+        await this.syncInstagramMetrics(endDate, pageName, pageToken);
+        await this.syncInstagramPosts(pageName, pageToken);
       }
 
       if (config.META_PAGE_ID) {
         const pageToken = pageTokens[config.META_PAGE_ID];
-        logger.info(`Syncing Facebook with token: ${pageToken ? 'FOUND' : 'NOT FOUND'}`);
-        await this.syncPageMetrics(endDate, pageToken);
-        await this.syncFacebookPosts(pageToken);
+        const pageName = await this.getPageName(config.META_PAGE_ID, pageToken);
+        logger.info(`Syncing Facebook for ${pageName} with token: ${pageToken ? 'FOUND' : 'NOT FOUND'}`);
+        await this.syncPageMetrics(endDate, pageName, pageToken);
+        await this.syncFacebookPosts(pageName, pageToken);
       }
 
       return {
@@ -76,10 +86,35 @@ export class MetaService {
     }
   }
 
-  private async syncPageMetrics(date: string, pageToken?: string) {
+  private async getAdAccountName(): Promise<string> {
+    try {
+      const response = await this.apiClient.get(`/${config.META_AD_ACCOUNT_ID}`, {
+        params: { access_token: config.META_ACCESS_TOKEN, fields: 'name' }
+      });
+      return response.data.name || 'Unknown Ad Account';
+    } catch (error: any) {
+      logger.error(`Error fetching ad account name: ${error.message}`);
+      return 'Unknown Ad Account';
+    }
+  }
+
+  private async getPageName(pageId: string, pageToken?: string): Promise<string> {
     try {
       const token = pageToken || config.META_ACCESS_TOKEN;
-      logger.info(`Fetching organic metrics for Facebook Page: ${config.META_PAGE_ID}`);
+      const response = await this.apiClient.get(`/${pageId}`, {
+        params: { access_token: token, fields: 'name' }
+      });
+      return response.data.name || 'Unknown Page';
+    } catch (error: any) {
+      logger.error(`Error fetching page name for ${pageId}: ${error.message}`);
+      return 'Unknown Page';
+    }
+  }
+
+  private async syncPageMetrics(date: string, clientName: string, pageToken?: string) {
+    try {
+      const token = pageToken || config.META_ACCESS_TOKEN;
+      logger.info(`Fetching organic metrics for Facebook Page: ${clientName} (${config.META_PAGE_ID})`);
       
       // Obtener total de fans
       const pageRes = await this.apiClient.get(`/${config.META_PAGE_ID}`, {
@@ -101,20 +136,20 @@ export class MetaService {
 
       await MetaRepository.saveOrganicMetrics({
         source: 'facebook',
-        client: 'PowerPlate',
+        client: clientName,
         date,
         followers_count: followersCount,
         new_followers: newFollowers
       });
     } catch (error: any) {
-      logger.error(`Error syncing FB Page metrics: ${error.message}`);
+      logger.error(`Error syncing FB Page metrics for ${clientName}: ${error.message}`);
     }
   }
 
-  private async syncInstagramMetrics(date: string, pageToken?: string) {
+  private async syncInstagramMetrics(date: string, clientName: string, pageToken?: string) {
     try {
       const token = pageToken || config.META_ACCESS_TOKEN;
-      logger.info(`Fetching organic metrics for Instagram: ${config.META_INSTAGRAM_BUSINESS_ID}`);
+      logger.info(`Fetching organic metrics for Instagram: ${clientName} (${config.META_INSTAGRAM_BUSINESS_ID})`);
       
       // Obtener total de seguidores
       const igRes = await this.apiClient.get(`/${config.META_INSTAGRAM_BUSINESS_ID}`, {
@@ -136,20 +171,20 @@ export class MetaService {
 
       await MetaRepository.saveOrganicMetrics({
         source: 'instagram',
-        client: 'PowerPlate',
+        client: clientName,
         date,
         followers_count: followersCount,
         new_followers: newFollowers
       });
     } catch (error: any) {
-      logger.error(`Error syncing Instagram metrics: ${error.message}`);
+      logger.error(`Error syncing Instagram metrics for ${clientName}: ${error.message}`);
     }
   }
 
-  private async syncFacebookPosts(pageToken?: string) {
+  private async syncFacebookPosts(clientName: string, pageToken?: string) {
     try {
       const token = pageToken || config.META_ACCESS_TOKEN;
-      logger.info(`Fetching posts for Facebook Page: ${config.META_PAGE_ID}`);
+      logger.info(`Fetching posts for Facebook Page: ${clientName} (${config.META_PAGE_ID})`);
       
       // 1. Obtener lista de posts (sin insights para evitar error de deprecación)
       const response = await this.apiClient.get(`/${config.META_PAGE_ID}/posts`, {
@@ -161,7 +196,7 @@ export class MetaService {
       });
 
       const rawPosts = response.data.data || [];
-      logger.info(`Fetched ${rawPosts.length} raw posts from Facebook`);
+      logger.info(`Fetched ${rawPosts.length} raw posts from Facebook for ${clientName}`);
 
       const posts = [];
       
@@ -171,26 +206,26 @@ export class MetaService {
           const insightsRes = await this.apiClient.get(`/${p.id}/insights`, {
             params: {
               access_token: token,
-              metric: 'post_impressions,post_impressions_unique,post_engagements'
+              metric: 'post_impressions,post_impressions_unique,post_engaged_users,post_clicks'
             }
           });
 
           const insights = insightsRes.data.data || [];
           const impressions = insights.find((i: any) => i.name === 'post_impressions')?.values?.[0]?.value || 0;
           const reach = insights.find((i: any) => i.name === 'post_impressions_unique')?.values?.[0]?.value || 0;
-          const engagements = insights.find((i: any) => i.name === 'post_engagements')?.values?.[0]?.value || 0;
+          const engagements = insights.find((i: any) => i.name === 'post_engaged_users')?.values?.[0]?.value || 0;
 
           posts.push({
             external_id: p.id,
             source: 'facebook',
-            client: 'PowerPlate',
+            client: clientName,
             type: p.type || 'post',
             status: p.is_published ? 'published' : 'unpublished',
             content: p.message,
             image_url: p.full_picture,
             permalink: p.permalink_url,
             published_at: new Date(p.created_time),
-            profile_name: 'PowerPlate Bolivia',
+            profile_name: clientName,
             engagements,
             views: impressions,
             reach,
@@ -202,14 +237,14 @@ export class MetaService {
           posts.push({
             external_id: p.id,
             source: 'facebook',
-            client: 'PowerPlate',
+            client: clientName,
             type: p.type || 'post',
             status: p.is_published ? 'published' : 'unpublished',
             content: p.message,
             image_url: p.full_picture,
             permalink: p.permalink_url,
             published_at: new Date(p.created_time),
-            profile_name: 'PowerPlate Bolivia',
+            profile_name: clientName,
             engagements: 0,
             views: 0,
             reach: 0,
@@ -221,14 +256,14 @@ export class MetaService {
       await MetaRepository.savePosts(posts);
     } catch (error: any) {
       const message = error.response?.data?.error?.message || error.message;
-      logger.error(`Error syncing Facebook posts: ${message}`);
+      logger.error(`Error syncing Facebook posts for ${clientName}: ${message}`);
     }
   }
 
-  private async syncInstagramPosts(pageToken?: string) {
+  private async syncInstagramPosts(clientName: string, pageToken?: string) {
     try {
       const token = pageToken || config.META_ACCESS_TOKEN;
-      logger.info(`Fetching media for Instagram: ${config.META_INSTAGRAM_BUSINESS_ID}`);
+      logger.info(`Fetching media for Instagram: ${clientName} (${config.META_INSTAGRAM_BUSINESS_ID})`);
       const response = await this.apiClient.get(`/${config.META_INSTAGRAM_BUSINESS_ID}/media`, {
         params: {
           access_token: token,
@@ -246,14 +281,14 @@ export class MetaService {
         return {
           external_id: p.id,
           source: 'instagram',
-          client: 'PowerPlate',
+          client: clientName,
           type: p.media_type?.toLowerCase() || 'post',
           status: 'published',
           content: p.caption,
           image_url: p.media_url,
           permalink: p.permalink,
           published_at: new Date(p.timestamp),
-          profile_name: 'PowerPlate Bolivia',
+          profile_name: clientName,
           engagements,
           views: p.media_type === 'VIDEO' ? videoViews : impressions,
           reach,
@@ -264,7 +299,7 @@ export class MetaService {
       await MetaRepository.savePosts(posts);
     } catch (error: any) {
       const message = error.response?.data?.error?.message || error.message;
-      logger.error(`Error syncing Instagram posts: ${message}`);
+      logger.error(`Error syncing Instagram posts for ${clientName}: ${message}`);
     }
   }
 

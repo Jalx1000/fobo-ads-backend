@@ -27,7 +27,7 @@ export class PostsService {
         const fbPosts = await this.getFacebookPosts(page.id, page.access_token);
         for (const post of fbPosts) {
           const insights = await this.getFacebookPostInsights(post.id, page.access_token);
-          const normalized = PostsTransformer.normalizeFacebookPost(post, insights);
+          const normalized = PostsTransformer.normalizeFacebookPost(post, insights, page.name);
           allTransformedMetrics.push(normalized);
         }
 
@@ -38,7 +38,7 @@ export class PostsService {
           const igMedia = await this.getInstagramMedia(igId, page.access_token);
           for (const media of igMedia) {
             const insights = await this.getInstagramInsights(media.id, page.access_token);
-            const normalized = PostsTransformer.normalizeInstagramPost(media, insights);
+            const normalized = PostsTransformer.normalizeInstagramPost(media, insights, page.name);
             allTransformedMetrics.push(normalized);
           }
         }

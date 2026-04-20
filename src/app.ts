@@ -30,6 +30,7 @@ export const createApp = async (): Promise<Application> => {
   app.get('/posts/sync', postsController.syncPosts);
 
   // Rutas de Métricas para el Dashboard
+  app.get('/metrics/clients', metricsController.getClients);
   app.get('/metrics', metricsController.getMetrics);
   app.get('/metrics/summary', metricsController.getSummary);
   app.get('/metrics/organic', metricsController.getOrganicMetrics);

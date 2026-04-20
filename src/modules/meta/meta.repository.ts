@@ -13,13 +13,14 @@ export class MetaRepository {
             metric_unique_constraint: {
               source: metric.source,
               platform: metric.platform ?? 'all',
-              client: (metric as any).client ?? 'PowerPlate',
+              client: (metric as any).client,
               date: metric.date,
               campaign: metric.campaign,
               adset: metric.adset ?? '',
               ad: metric.ad ?? '',
+              ad_id: metric.ad_id ?? '',
             },
-          } as any, // Bypass for current type issues
+          } as any,
           update: {
             impressions: metric.impressions,
             reach: metric.reach,
@@ -31,7 +32,7 @@ export class MetaRepository {
           },
           create: {
             ...metric,
-            client: (metric as any).client ?? 'PowerPlate'
+            client: (metric as any).client
           },
         })
       );
@@ -79,17 +80,22 @@ export class MetaRepository {
         (prisma as any).post.upsert({
           where: { external_id: post.external_id },
           update: {
+            title: post.title,
+            content: post.content,
+            author: post.author,
+            author_image: post.author_image,
             type: post.type,
             status: post.status,
-            content: post.content,
             image_url: post.image_url,
             permalink: post.permalink,
-            engagements: post.engagements,
-            views: post.views,
+            published_at: post.published_at,
+            impressions: post.impressions,
             reach: post.reach,
+            engagements: post.engagements,
+            clicks: post.clicks,
             engagement_rate: post.engagement_rate,
-            profile_name: post.profile_name,
-            profile_image: post.profile_image,
+            platform: post.platform,
+            client: post.client,
           },
           create: post,
         })

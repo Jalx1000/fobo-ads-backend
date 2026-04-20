@@ -56,8 +56,17 @@ export class MetricsService {
   }) {
     try {
       return await MetricsRepository.getPosts(filters);
-    } catch (error) {
+    } catch (error: any) {
       logger.error('Error in MetricsService.getPosts', error);
+      throw error;
+    }
+  }
+
+  async getClients() {
+    try {
+      return await MetricsRepository.getClients();
+    } catch (error: any) {
+      logger.error('Error in MetricsService.getClients', error);
       throw error;
     }
   }

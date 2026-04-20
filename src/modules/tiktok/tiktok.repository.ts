@@ -13,11 +13,12 @@ export class TiktokRepository {
             metric_unique_constraint: {
               source: metric.source,
               platform: metric.platform ?? 'all',
-              client: (metric as any).client ?? 'PowerPlate',
+              client: (metric as any).client,
               date: metric.date,
               campaign: metric.campaign,
               adset: metric.adset ?? '',
               ad: metric.ad ?? '',
+              ad_id: metric.ad_id ?? '',
             },
           } as any,
           update: {
@@ -31,7 +32,7 @@ export class TiktokRepository {
           },
           create: {
             ...metric,
-            client: (metric as any).client ?? 'PowerPlate'
+            client: (metric as any).client
           },
         })
       );

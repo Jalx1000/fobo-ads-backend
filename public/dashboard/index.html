@@ -37,6 +37,9 @@
             </div>
         </div>
         <div class="flex items-center gap-4">
+            <select id="clientFilter" onchange="loadDashboard()" class="px-3 py-2 border rounded-lg text-sm bg-white font-bold text-blue-600">
+                <option value="PowerPlate">PowerPlate</option>
+            </select>
             <select id="platformFilter" onchange="loadDashboard()" class="px-3 py-2 border rounded-lg text-sm bg-white">
                 <option value="all">Todas las plataformas</option>
                 <option value="facebook">Facebook</option>
@@ -220,13 +223,40 @@
             }
         }
 
+        async function init() {
+            await loadClients();
+            loadDashboard();
+        }
+
+        init();
+
+        async function loadClients() {
+            try {
+                const res = await fetch('/metrics/clients');
+                const clients = await res.json();
+                const select = document.getElementById('clientFilter');
+                const currentVal = select.value;
+                
+                select.innerHTML = '';
+                clients.forEach(c => {
+                    const option = document.createElement('option');
+                    option.value = c;
+                    option.textContent = c;
+                    if (c === currentVal) option.selected = true;
+                    select.appendChild(option);
+                });
+            } catch (err) {
+                console.error('Error loading clients:', err);
+            }
+        }
+
         async function loadPosts() {
             const start = document.getElementById('startDate').value;
             const end = document.getElementById('endDate').value;
             const source = document.getElementById('postSource').value;
             const type = document.getElementById('postType').value;
             const status = document.getElementById('postStatus').value;
-            const client = 'PowerPlate';
+            const client = document.getElementById('clientFilter').value;
 
             try {
                 let url = `/metrics/posts?client=${client}&start=${start}&end=${end}`;
@@ -259,10 +289,10 @@
                         <div class="p-4 flex items-center justify-between">
                             <div class="flex items-center gap-3">
                                 <div class="w-10 h-10 rounded-full bg-black flex items-center justify-center text-white overflow-hidden border">
-                                    ${p.profile_image ? `<img src="${p.profile_image}">` : `<i class="fab fa-${p.source}"></i>`}
+                                    ${p.author_image ? `<img src="${p.author_image}">` : `<i class="fab fa-${p.source}"></i>`}
                                 </div>
                                 <div>
-                                    <div class="text-sm font-bold text-gray-800">${p.profile_name || 'PowerPlate'}</div>
+                                    <div class="text-sm font-bold text-gray-800">${p.author || 'Sin autor'}</div>
                                     <div class="text-[10px] text-gray-400 font-medium uppercase">${date}</div>
                                 </div>
                             </div>
@@ -323,8 +353,8 @@
             const startInput = document.getElementById('startDate').value;
             const endInput = document.getElementById('endDate').value;
             const platform = document.getElementById('platformFilter').value;
-            const client = 'PowerPlate';
-
+            const client = document.getElementById('clientFilter').value;
+            
             // Asegurar formato YYYY-MM-DD
             const start = startInput || new Date(new Date().setDate(new Date().getDate() - 30)).toISOString().split('T')[0];
             const end = endInput || new Date().toISOString().split('T')[0];
@@ -603,7 +633,7 @@
                                     ${m.image_url ? `<img src="${m.image_url}" class="w-10 h-10 rounded object-cover border" onerror="this.style.display='none'">` : '<div class="w-10 h-10 bg-gray-100 rounded flex items-center justify-center text-gray-400"><i class="fas fa-image"></i></div>'}
                                     <div>
                                         <div class="font-bold text-gray-800">${m.ad || 'Sin nombre de anuncio'}</div>
-                                        <div class="text-[10px] text-gray-400 uppercase">${m.source} | ${m.platform}</div>
+                                        <div class="text-[10px] text-gray-400 uppercase">${m.source} | ${m.platform} | ${m.client}</div>
                                     </div>
                                 </div>
                             </td>
