@@ -10,6 +10,10 @@ const envSchema = z.object({
   META_ACCESS_TOKEN: z.string(),
   META_API_VERSION: z.string().default('v25.0'),
   META_AD_ACCOUNT_ID: z.string().default('act_10151888462264867'),
+  TIKTOK_ACCESS_TOKEN: z.string().optional(),
+  TIKTOK_ADVERTISER_ID: z.string().optional(),
+  META_PAGE_ID: z.string().optional(),
+  META_INSTAGRAM_BUSINESS_ID: z.string().optional(),
 });
 
 const _env = envSchema.safeParse(process.env);

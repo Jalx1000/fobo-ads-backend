@@ -9,20 +9,37 @@ datasource db {
 
 model Metric {
   id              String   @id @default(uuid())
-  source          String
-  date            String   // Storing as string 'YYYY-MM-DD' as per rules, or DateTime
+  source          String   // e.g., 'meta', 'tiktok'
+  platform        String   @default("all") // e.g., 'facebook', 'instagram'
+  client          String   @default("PowerPlate")
+  date            String   // Storing as string 'YYYY-MM-DD'
   campaign        String
   adset           String?
   ad              String?
+  ad_id           String?  // ID único del anuncio en la plataforma
+  image_url       String?  // URL de la imagen del anuncio
   impressions     Int
   reach           Int
   clicks          Int
   ctr             Float
   spend           Float
-  conversions     Int      // User requested conversations, we map it here
-  cost_per_result Float    // User requested cost_per_conversation, we map it here
+  conversions     Int
+  cost_per_result Float
   createdAt       DateTime @default(now()) @map("created_at")
 
-  @@unique([source, date, campaign, adset, ad], name: "metric_unique_constraint")
+  @@unique([source, platform, client, date, campaign, adset, ad], name: "metric_unique_constraint")
   @@map("metrics")
+}
+
+model OrganicMetric {
+  id              String   @id @default(uuid())
+  source          String   // 'facebook', 'instagram'
+  client          String   @default("PowerPlate")
+  date            String   // 'YYYY-MM-DD'
+  followers_count Int      // Total followers/fans
+  new_followers   Int      // New followers/fans in that day
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([source, client, date], name: "organic_unique_constraint")
+  @@map("organic_metrics")
 }

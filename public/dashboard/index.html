@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PowerPlate Dashboard - FOBO</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        .card {
+            @apply bg-white p-6 rounded-xl shadow-sm border border-gray-100;
+        }
+
+        .stat-value {
+            @apply text-2xl font-bold text-gray-800;
+        }
+
+        .stat-label {
+            @apply text-sm text-gray-500 uppercase tracking-wider;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50 min-h-screen">
+    <nav class="bg-white border-b border-gray-200 px-8 py-4 flex justify-between items-center sticky top-0 z-50">
+        <div class="flex items-center gap-3">
+            <!-- <div class="bg-blue-600 p-2 rounded-lg text-white">
+                <i class="fas fa-chart-line text-xl"></i>
+            </div> -->
+            <h1 class="text-xl font-bold text-gray-800">FOBO<span class="text-gray-400 font-normal"></span>
+            </h1>
+        </div>
+        <div class="flex items-center gap-4">
+            <select id="platformFilter" onchange="loadDashboard()" class="px-3 py-2 border rounded-lg text-sm bg-white">
+                <option value="all">Todas las plataformas</option>
+                <option value="facebook">Facebook</option>
+                <option value="instagram">Instagram</option>
+            </select>
+            <input type="date" id="startDate" onchange="loadDashboard()" class="px-3 py-2 border rounded-lg text-sm">
+            <input type="date" id="endDate" onchange="loadDashboard()" class="px-3 py-2 border rounded-lg text-sm">
+            <button onclick="loadDashboard()"
+                class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition">
+                <i class="fas fa-sync-alt mr-2"></i> Actualizar
+            </button>
+        </div>
+    </nav>
+
+    <main class="p-8 max-w-7xl mx-auto space-y-8">
+        <!-- Stats Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div class="card">
+                <div class="stat-label">Inversión Total</div>
+                <div class="stat-value" id="totalSpend">$0.00</div>
+                <div class="text-xs text-gray-400 mt-2">Gasto acumulado</div>
+            </div>
+            <div class="card">
+                <div class="stat-label">Conversiones</div>
+                <div class="stat-value" id="totalConversions">0</div>
+                <div class="text-xs text-gray-400 mt-2">Mensajes iniciados</div>
+            </div>
+            <div class="card">
+                <div class="stat-label">Costo por Result</div>
+                <div class="stat-value" id="cpr">$0.00</div>
+                <div class="text-xs text-gray-400 mt-2">Promedio por mensaje</div>
+            </div>
+            <div class="card">
+                <div class="stat-label">Seguidores / Fans</div>
+                <div class="stat-value" id="totalFollowers">0</div>
+                <div class="text-xs text-green-500 mt-2" id="newFollowers">+0 nuevos</div>
+            </div>
+        </div>
+
+        <!-- Charts Section -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div class="card">
+                <h3 class="text-lg font-semibold mb-4">Gasto vs Conversiones</h3>
+                <canvas id="mainChart" height="250"></canvas>
+            </div>
+            <div class="card">
+                <h3 class="text-lg font-semibold mb-4">Crecimiento de Comunidad</h3>
+                <canvas id="organicChart" height="250"></canvas>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div class="card lg:col-span-1">
+                <h3 class="text-lg font-semibold mb-4">Distribución por Fuente</h3>
+                <canvas id="sourceChart" height="250"></canvas>
+            </div>
+            <!-- El resto del espacio para otros mini-widgets si fuera necesario -->
+        </div>
+
+        <!-- Ad Evolution Section -->
+        <div class="space-y-6">
+            <div class="flex items-center justify-between">
+                <h2 class="text-2xl font-bold text-gray-800 uppercase tracking-tight">Evolución del Anuncio <span
+                        class="text-blue-600">con el mejor performance</span></h2>
+            </div>
+
+            <div id="adEvolutionContainer" class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <!-- Ad Evolution Cards will be injected here -->
+            </div>
+        </div>
+
+        <!-- Details Table -->
+        <div class="card overflow-hidden">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-lg font-semibold">Detalle de Campañas</h3>
+                <div class="flex gap-2">
+                    <button class="text-sm px-3 py-1 rounded border hover:bg-gray-50">Exportar CSV</button>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="text-sm text-gray-500 border-b">
+                            <th class="pb-3">Campaña</th>
+                            <th class="pb-3 text-right">Inversión</th>
+                            <th class="pb-3 text-right">Impresiones</th>
+                            <th class="pb-3 text-right">Clics</th>
+                            <th class="pb-3 text-right">Conversiones</th>
+                            <th class="pb-3 text-right">CPR</th>
+                        </tr>
+                    </thead>
+                    <tbody id="metricsTableBody" class="divide-y divide-gray-100">
+                        <!-- Rows will be injected here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Set default dates
+        const now = new Date();
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(now.getDate() - 30);
+
+        document.getElementById('endDate').value = now.toISOString().split('T')[0];
+        document.getElementById('startDate').value = thirtyDaysAgo.toISOString().split('T')[0];
+
+        let mainChart, sourceChart, organicChart;
+
+        // Registrar plugin de etiquetas globalmente
+        Chart.register(ChartDataLabels);
+
+        async function loadDashboard() {
+            const startInput = document.getElementById('startDate').value;
+            const endInput = document.getElementById('endDate').value;
+            const platform = document.getElementById('platformFilter').value;
+            const client = 'PowerPlate';
+            
+            // Asegurar formato YYYY-MM-DD
+            const start = startInput || new Date(new Date().setDate(new Date().getDate() - 30)).toISOString().split('T')[0];
+            const end = endInput || new Date().toISOString().split('T')[0];
+
+            console.log(`Cargando dashboard para ${client} (${platform}) de ${start} a ${end}`);
+
+            try {
+                // Mostrar estado de carga
+                const btn = document.querySelector('button[onclick="loadDashboard()"]');
+                const originalText = btn.innerHTML;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Cargando...';
+                btn.disabled = true;
+
+                // Load Summary con filtro de plataforma
+                const summaryUrl = `/metrics/summary?client=${client}&start=${start}&end=${end}${platform !== 'all' ? `&platform=${platform}` : ''}`;
+                console.log('Fetching Summary:', summaryUrl);
+                const summaryRes = await fetch(summaryUrl);
+                if (!summaryRes.ok) throw new Error('Error en summary fetch');
+                const summary = await summaryRes.json();
+                console.log('Summary Result:', summary);
+                updateStats(summary);
+
+                // Load Table/List con filtro de plataforma
+                const metricsUrl = `/metrics?client=${client}&start=${start}&end=${end}${platform !== 'all' ? `&platform=${platform}` : ''}`;
+                console.log('Fetching Metrics:', metricsUrl);
+                const metricsRes = await fetch(metricsUrl);
+                if (!metricsRes.ok) throw new Error('Error en metrics fetch');
+                const metrics = await metricsRes.json();
+
+                console.log(`Métricas recibidas: ${metrics.length}`, metrics);
+
+                updateTable(metrics);
+                updateCharts(metrics);
+                updateAdEvolution(metrics);
+
+                // Load Organic Metrics con filtro de plataforma (source en este caso)
+                const organicRes = await fetch(`/metrics/organic?client=${client}&start=${start}&end=${end}${platform !== 'all' ? `&source=${platform}` : ''}`);
+                if (organicRes.ok) {
+                    const organic = await organicRes.json();
+                    updateOrganicStats(organic);
+                    updateOrganicChart(organic);
+                }
+
+                // Restaurar botón
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            } catch (err) {
+                console.error('Error loading dashboard:', err);
+                const btn = document.querySelector('button[onclick="loadDashboard()"]');
+                btn.innerHTML = '<i class="fas fa-sync-alt mr-2"></i> Actualizar';
+                btn.disabled = false;
+                alert('Error al cargar los datos. Verifica la consola para más detalles.');
+            }
+        }
+
+        function updateAdEvolution(metrics) {
+            const container = document.getElementById('adEvolutionContainer');
+            container.innerHTML = '';
+
+            if (!metrics || metrics.length === 0) {
+                container.innerHTML = '<div class="col-span-3 text-center py-8 text-gray-400">No hay datos de anuncios para este periodo</div>';
+                return;
+            }
+
+            // 1. Identificar el anuncio con más conversiones totales en el periodo
+            const adTotals = {};
+            metrics.forEach(m => {
+                if (!m.ad_id) return;
+                if (!adTotals[m.ad_id]) {
+                    adTotals[m.ad_id] = {
+                        ad_id: m.ad_id,
+                        name: m.ad,
+                        conversions: 0,
+                        image_url: m.image_url,
+                        monthly_stats: {}
+                    };
+                }
+                adTotals[m.ad_id].conversions += m.conversions;
+
+                const month = m.date.substring(0, 7);
+                if (!adTotals[m.ad_id].monthly_stats[month]) {
+                    adTotals[m.ad_id].monthly_stats[month] = { conversions: 0, reach: 0, spend: 0 };
+                }
+                adTotals[m.ad_id].monthly_stats[month].conversions += m.conversions;
+                adTotals[m.ad_id].monthly_stats[month].reach += m.reach;
+                adTotals[m.ad_id].monthly_stats[month].spend += m.spend;
+            });
+
+            const bestAdId = Object.keys(adTotals).sort((a, b) => adTotals[b].conversions - adTotals[a].conversions)[0];
+            if (!bestAdId) {
+                container.innerHTML = '<div class="col-span-3 text-center py-8 text-gray-400">No se encontró un anuncio con ID para este periodo</div>';
+                return;
+            }
+
+            const bestAd = adTotals[bestAdId];
+            const months = Object.keys(bestAd.monthly_stats).sort().slice(-3);
+
+            const monthNames = {
+                '01': 'ENERO', '02': 'FEBRERO', '03': 'MARZO', '04': 'ABRIL', '05': 'MAYO', '06': 'JUNIO',
+                '07': 'JULIO', '08': 'AGOSTO', '09': 'SEPTIEMBRE', '10': 'OCTUBRE', '11': 'NOVIEMBRE', '12': 'DICIEMBRE'
+            };
+
+            months.forEach((month, index) => {
+                const stats = bestAd.monthly_stats[month];
+                const [year, mNum] = month.split('-');
+                const cpr = stats.conversions > 0 ? stats.spend / stats.conversions : 0;
+
+                const card = `
+                    <div class="flex flex-col items-center space-y-4">
+                        <div class="flex items-center gap-4 w-full">
+                            <div class="bg-blue-900 text-white w-8 h-8 rounded-full flex items-center justify-center font-bold">${index + 1}</div>
+                            <div class="bg-cyan-500 text-white px-6 py-1 rounded-full text-sm font-bold flex-1 text-center">
+                                ${monthNames[mNum]} ${year}
+                            </div>
+                        </div>
+
+                        <div class="relative w-64 h-[450px] bg-white border-[8px] border-gray-800 rounded-[3rem] shadow-2xl overflow-hidden">
+                            <div class="absolute top-0 left-1/2 -translate-x-1/2 w-32 h-6 bg-gray-800 rounded-b-2xl z-20"></div>
+                            <div class="h-full w-full bg-white overflow-hidden flex flex-col">
+                                <div class="p-3 flex items-center gap-2 border-b">
+                                    <div class="w-6 h-6 rounded-full bg-black"></div>
+                                    <div class="text-[10px] font-bold">PowerPlate Bolivia</div>
+                                </div>
+                                <div class="flex-1 bg-gray-100 relative">
+                                    <img src="${bestAd.image_url || ''}" 
+                                         class="w-full h-full object-cover" 
+                                         onerror="this.src='https://via.placeholder.com/300x400?text=Preview+No+Disponible'">
+                                    <div class="absolute inset-0 flex items-center justify-center">
+                                        <div class="w-10 h-10 bg-white/50 rounded-full flex items-center justify-center">
+                                            <i class="fas fa-play text-white"></i>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="p-3 bg-gray-50 text-[8px] space-y-1">
+                                    <div class="font-bold">WHATSAPP</div>
+                                    <div class="flex justify-between items-center">
+                                        <span>¡Transforma tu cuerpo hoy!</span>
+                                        <span class="border rounded px-1">WhatsApp</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="text-center space-y-1">
+                            <div class="text-xl font-bold text-gray-800">${stats.conversions.toLocaleString()}</div>
+                            <div class="text-[10px] text-gray-500 uppercase">Conversaciones iniciadas</div>
+                            <div class="pt-2">
+                                <div class="text-lg font-bold text-gray-800">${stats.reach.toLocaleString()}</div>
+                                <div class="text-[10px] text-gray-500 uppercase">Alcance</div>
+                            </div>
+                            <div class="pt-2">
+                                <div class="text-xl font-bold text-gray-800">$ ${cpr.toFixed(2)}</div>
+                                <div class="text-[10px] text-gray-500 uppercase font-bold">Costo por resultado</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                container.innerHTML += card;
+            });
+        }
+
+        function updateStats(summary) {
+            if (!summary) return;
+            document.getElementById('totalSpend').innerText = `$${(summary.spend || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
+            document.getElementById('totalConversions').innerText = (summary.conversions || 0).toLocaleString();
+            document.getElementById('cpr').innerText = `$${(summary.cost_per_result || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`;
+        }
+
+        function updateOrganicStats(organic) {
+            if (!organic || organic.length === 0) {
+                document.getElementById('totalFollowers').innerText = '0';
+                document.getElementById('newFollowers').innerText = '+0 nuevos';
+                return;
+            }
+
+            const latest = organic[organic.length - 1];
+            const totalNew = organic.reduce((acc, curr) => acc + curr.new_followers, 0);
+
+            document.getElementById('totalFollowers').innerText = (latest.followers_count || 0).toLocaleString();
+            document.getElementById('newFollowers').innerText = `+${totalNew.toLocaleString()} nuevos`;
+        }
+
+        function updateOrganicChart(organic) {
+            if (!organic || organic.length === 0) {
+                if (organicChart) organicChart.destroy();
+                return;
+            }
+
+            const labels = organic.map(o => o.date);
+            const followersData = organic.map(o => o.followers_count);
+            const newFollowersData = organic.map(o => o.new_followers);
+
+            if (organicChart) organicChart.destroy();
+            organicChart = new Chart(document.getElementById('organicChart'), {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: 'Total Seguidores',
+                            data: followersData,
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                            fill: true,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'Nuevos Seguidores',
+                            data: newFollowersData,
+                            type: 'bar',
+                            backgroundColor: '#3b82f6',
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        datalabels: { display: false }
+                    },
+                    scales: {
+                        y: { type: 'linear', position: 'left', title: { display: true, text: 'Total' } },
+                        y1: { type: 'linear', position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Nuevos' } }
+                    }
+                }
+            });
+        }
+
+        function updateTable(metrics) {
+            const tbody = document.getElementById('metricsTableBody');
+            tbody.innerHTML = '';
+
+            if (!metrics || metrics.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-gray-400">No hay datos disponibles. Asegúrate de haber sincronizado datos para este periodo.</td></tr>';
+                return;
+            }
+
+            // Agrupar métricas por Conjunto de Anuncios (AdSet)
+            const groupedByAdSet = {};
+            metrics.forEach(m => {
+                const adsetName = m.adset || 'Sin Conjunto de Anuncios';
+                if (!groupedByAdSet[adsetName]) {
+                    groupedByAdSet[adsetName] = {
+                        campaign: m.campaign,
+                        source: m.source,
+                        ads: []
+                    };
+                }
+                groupedByAdSet[adsetName].ads.push(m);
+            });
+
+            // Generar filas agrupadas
+            Object.keys(groupedByAdSet).forEach(adsetName => {
+                const group = groupedByAdSet[adsetName];
+
+                // Fila de Cabecera del Conjunto de Anuncios
+                const headerRow = `
+                    <tr class="bg-gray-100/50">
+                        <td colspan="6" class="py-3 px-4">
+                            <div class="flex items-center gap-2">
+                                <i class="fas fa-folder-open text-gray-400 text-xs"></i>
+                                <span class="font-bold text-gray-700 uppercase text-[11px] tracking-wider">Conjunto: ${adsetName}</span>
+                                <span class="text-[10px] text-gray-400 font-normal">| ${group.campaign}</span>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+                tbody.innerHTML += headerRow;
+
+                // Filas de los Anuncios
+                group.ads.forEach(m => {
+                    const row = `
+                        <tr class="text-sm hover:bg-gray-50 transition border-b border-gray-50">
+                            <td class="py-4 pl-8">
+                                <div class="flex items-center gap-3">
+                                    ${m.image_url ? `<img src="${m.image_url}" class="w-10 h-10 rounded object-cover border" onerror="this.style.display='none'">` : '<div class="w-10 h-10 bg-gray-100 rounded flex items-center justify-center text-gray-400"><i class="fas fa-image"></i></div>'}
+                                    <div>
+                                        <div class="font-bold text-gray-800">${m.ad || 'Sin nombre de anuncio'}</div>
+                                        <div class="text-[10px] text-gray-400 uppercase">${m.source} | ${m.platform}</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="py-4 text-right px-4 font-mono">$${m.spend.toFixed(2)}</td>
+                            <td class="py-4 text-right px-4">${m.impressions.toLocaleString()}</td>
+                            <td class="py-4 text-right px-4">${m.clicks.toLocaleString()}</td>
+                            <td class="py-4 text-right px-4 font-semibold text-blue-600">${m.conversions}</td>
+                            <td class="py-4 text-right px-4 font-medium">$${m.cost_per_result.toFixed(2)}</td>
+                        </tr>
+                    `;
+                    tbody.innerHTML += row;
+                });
+            });
+        }
+
+        function updateCharts(metrics) {
+            if (!metrics || metrics.length === 0) {
+                if (mainChart) mainChart.destroy();
+                if (sourceChart) sourceChart.destroy();
+                return;
+            }
+
+            const groupedByMonth = {};
+            metrics.forEach(m => {
+                const month = m.date.substring(0, 7);
+                if (!groupedByMonth[month]) {
+                    groupedByMonth[month] = { spend: 0, conversions: 0, impressions: 0, clicks: 0 };
+                }
+                groupedByMonth[month].spend += m.spend;
+                groupedByMonth[month].conversions += m.conversions;
+                groupedByMonth[month].impressions += m.impressions;
+                groupedByMonth[month].clicks += m.clicks;
+            });
+
+            const labels = Object.keys(groupedByMonth).sort();
+            const spendData = labels.map(m => groupedByMonth[m].spend);
+            const convData = labels.map(m => groupedByMonth[m].conversions);
+            const cplData = labels.map(m => groupedByMonth[m].conversions > 0 ? groupedByMonth[m].spend / groupedByMonth[m].conversions : 0);
+            const ctrData = labels.map(m => groupedByMonth[m].impressions > 0 ? (groupedByMonth[m].clicks / groupedByMonth[m].impressions) * 100 : 0);
+
+            const monthNames = {
+                '01': 'Enero', '02': 'Febrero', '03': 'Marzo', '04': 'Abril', '05': 'Mayo', '06': 'Junio',
+                '07': 'Julio', '08': 'Agosto', '09': 'Septiembre', '10': 'Octubre', '11': 'Noviembre', '12': 'Diciembre'
+            };
+            const displayLabels = labels.map(l => {
+                const [year, month] = l.split('-');
+                return monthNames[month];
+            });
+
+            if (mainChart) mainChart.destroy();
+            mainChart = new Chart(document.getElementById('mainChart'), {
+                type: 'bar',
+                data: {
+                    labels: displayLabels,
+                    datasets: [
+                        {
+                            label: 'Leads Generados',
+                            data: convData,
+                            backgroundColor: '#3b82f6',
+                            borderRadius: 4,
+                            order: 2,
+                            datalabels: { color: '#3b82f6', anchor: 'end', align: 'top' }
+                        },
+                        {
+                            label: 'Inversión',
+                            data: spendData,
+                            backgroundColor: '#f97316',
+                            borderRadius: 4,
+                            order: 3,
+                            datalabels: { color: '#f97316', anchor: 'end', align: 'top', formatter: (v) => `$${v.toFixed(0)}` }
+                        },
+                        {
+                            label: 'CPL',
+                            data: cplData,
+                            type: 'line',
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                            fill: true,
+                            stepped: true,
+                            yAxisID: 'y1',
+                            order: 1,
+                            datalabels: { color: '#10b981', anchor: 'start', align: 'top', formatter: (v) => `$${v.toFixed(2)}` }
+                        },
+                        {
+                            label: 'CTR',
+                            data: ctrData,
+                            type: 'line',
+                            borderColor: '#a855f7',
+                            yAxisID: 'y1',
+                            order: 0,
+                            datalabels: { color: '#a855f7', anchor: 'end', align: 'bottom', formatter: (v) => `${v.toFixed(2)}%` }
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top' },
+                        datalabels: {
+                            font: { weight: 'bold', size: 10 },
+                            padding: 4
+                        }
+                    },
+                    scales: {
+                        y: {
+                            type: 'linear',
+                            position: 'left',
+                            title: { display: true, text: 'Cantidad / Inversión ($)' }
+                        },
+                        y1: {
+                            type: 'linear',
+                            position: 'right',
+                            grid: { drawOnChartArea: false },
+                            title: { display: true, text: 'CPL ($) / CTR (%)' },
+                            suggestedMax: 10
+                        }
+                    }
+                }
+            });
+
+            const sources = ['meta', 'tiktok'];
+            const sourceSpend = sources.map(s => metrics.filter(m => m.source === s).reduce((acc, curr) => acc + curr.spend, 0));
+
+            if (sourceChart) sourceChart.destroy();
+            sourceChart = new Chart(document.getElementById('sourceChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: sources.map(s => s.toUpperCase()),
+                    datasets: [{
+                        data: sourceSpend,
+                        backgroundColor: ['#1877f2', '#000000']
+                    }]
+                },
+                options: {
+                    plugins: {
+                        datalabels: { display: false }
+                    }
+                }
+            });
+        }
+
+        loadDashboard();
+    </script>
+</body>
+
+</html>

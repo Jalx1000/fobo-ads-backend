@@ -1,0 +1,70 @@
+import { Request, Response } from 'express';
+import { MetricsService } from './metrics.service';
+import { logger } from '../../core/utils/logger';
+
+export class MetricsController {
+  private metricsService: MetricsService;
+
+  constructor() {
+    this.metricsService = new MetricsService();
+  }
+
+  public getMetrics = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { client, source, platform, start, end } = req.query;
+
+      const filters = {
+        client: client as string,
+        source: source as string,
+        platform: platform as string,
+        startDate: start as string,
+        endDate: end as string,
+      };
+
+      const result = await this.metricsService.getMetrics(filters);
+      res.status(200).json(result);
+    } catch (error: any) {
+      logger.error('Error in MetricsController.getMetrics', error);
+      res.status(500).json({ error: error.message || 'Internal Server Error' });
+    }
+  };
+
+  public getSummary = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { client, source, platform, start, end } = req.query;
+
+      const filters = {
+        client: client as string,
+        source: source as string,
+        platform: platform as string,
+        startDate: start as string,
+        endDate: end as string,
+      };
+
+      const result = await this.metricsService.getSummary(filters);
+      res.status(200).json(result);
+    } catch (error: any) {
+      logger.error('Error in MetricsController.getSummary', error);
+      res.status(500).json({ error: error.message || 'Internal Server Error' });
+    }
+  };
+
+  public getOrganicMetrics = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { client, source, start, end } = req.query;
+
+      const filters = {
+        client: client as string,
+        source: source as string,
+        startDate: start as string,
+        endDate: end as string,
+      };
+
+      const result = await this.metricsService.getOrganicMetrics(filters);
+      res.status(200).json(result);
+    } catch (error: any) {
+      logger.error('Error in MetricsController.getOrganicMetrics', error);
+      res.status(500).json({ error: error.message || 'Internal Server Error' });
+    }
+  };
+}
