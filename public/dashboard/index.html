@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PowerPlate Dashboard - FOBO</title>
+    <link rel="icon" href="https://fobo.digital/wp-content/uploads/2025/08/favicon.png">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
@@ -26,12 +27,14 @@
 
 <body class="bg-gray-50 min-h-screen">
     <nav class="bg-white border-b border-gray-200 px-8 py-4 flex justify-between items-center sticky top-0 z-50">
-        <div class="flex items-center gap-3">
-            <!-- <div class="bg-blue-600 p-2 rounded-lg text-white">
-                <i class="fas fa-chart-line text-xl"></i>
-            </div> -->
-            <h1 class="text-xl font-bold text-gray-800">FOBO<span class="text-gray-400 font-normal"></span>
-            </h1>
+        <div class="flex items-center gap-8">
+            <h1 class="text-xl font-bold text-gray-800">FOBO</h1>
+            <div class="flex gap-4 border-l pl-8">
+                <button onclick="switchMenu('ads')" id="menuAds"
+                    class="text-sm font-bold text-blue-600 border-b-2 border-blue-600 pb-1">TABLERO</button>
+                <button onclick="switchMenu('posts')" id="menuPosts"
+                    class="text-sm font-bold text-gray-400 hover:text-blue-600 pb-1">PUBLICACIONES</button>
+            </div>
         </div>
         <div class="flex items-center gap-4">
             <select id="platformFilter" onchange="loadDashboard()" class="px-3 py-2 border rounded-lg text-sm bg-white">
@@ -48,7 +51,7 @@
         </div>
     </nav>
 
-    <main class="p-8 max-w-7xl mx-auto space-y-8">
+    <main id="adsContent" class="p-8 max-w-7xl mx-auto space-y-8">
         <!-- Stats Grid -->
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             <div class="card">
@@ -133,6 +136,52 @@
         </div>
     </main>
 
+    <!-- New Posts Menu Content -->
+    <main id="postsContent" class="hidden p-8 max-w-7xl mx-auto space-y-8">
+        <div
+            class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-xl shadow-sm border">
+            <div class="flex flex-wrap gap-4 items-center">
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase font-bold text-gray-400">Fuente</label>
+                    <select id="postSource" onchange="loadPosts()"
+                        class="block w-40 px-3 py-2 border rounded-lg text-sm bg-gray-50">
+                        <option value="all">Ver todo</option>
+                        <option value="facebook">Facebook</option>
+                        <option value="instagram">Instagram</option>
+                    </select>
+                </div>
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase font-bold text-gray-400">Tipo</label>
+                    <select id="postType" onchange="loadPosts()"
+                        class="block w-40 px-3 py-2 border rounded-lg text-sm bg-gray-50">
+                        <option value="all" selected>Ver todo</option>
+                        <option value="post">Publicar</option>
+                        <option value="reel">Reel</option>
+                        <option value="ad">Publicación de anuncio</option>
+                    </select>
+                </div>
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase font-bold text-gray-400">Estado</label>
+                    <select id="postStatus" onchange="loadPosts()"
+                        class="block w-40 px-3 py-2 border rounded-lg text-sm bg-gray-50">
+                        <option value="all" selected>Ver todo</option>
+                        <option value="published">Publicado</option>
+                        <option value="sponsored">Patrocinada</option>
+                        <option value="unpublished">No publicado</option>
+                    </select>
+                </div>
+            </div>
+            <div class="text-right">
+                <div id="postsCount" class="text-xl font-bold text-gray-800">0 publicaciones</div>
+                <div class="text-xs text-gray-400">Actividad total en el periodo</div>
+            </div>
+        </div>
+
+        <div id="postsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <!-- Post cards will be injected here -->
+        </div>
+    </main>
+
     <script>
         // Set default dates
         const now = new Date();
@@ -143,6 +192,129 @@
         document.getElementById('startDate').value = thirtyDaysAgo.toISOString().split('T')[0];
 
         let mainChart, sourceChart, organicChart;
+        let currentMenu = 'ads';
+
+        function switchMenu(menu) {
+            currentMenu = menu;
+            const adsBtn = document.getElementById('menuAds');
+            const postsBtn = document.getElementById('menuPosts');
+            const adsContent = document.getElementById('adsContent');
+            const postsContent = document.getElementById('postsContent');
+
+            if (menu === 'ads') {
+                adsBtn.classList.add('text-blue-600', 'border-b-2', 'border-blue-600');
+                adsBtn.classList.remove('text-gray-400');
+                postsBtn.classList.add('text-gray-400');
+                postsBtn.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+                adsContent.classList.remove('hidden');
+                postsContent.classList.add('hidden');
+                loadDashboard();
+            } else {
+                postsBtn.classList.add('text-blue-600', 'border-b-2', 'border-blue-600');
+                postsBtn.classList.remove('text-gray-400');
+                adsBtn.classList.add('text-gray-400');
+                adsBtn.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+                postsContent.classList.remove('hidden');
+                adsContent.classList.add('hidden');
+                loadPosts();
+            }
+        }
+
+        async function loadPosts() {
+            const start = document.getElementById('startDate').value;
+            const end = document.getElementById('endDate').value;
+            const source = document.getElementById('postSource').value;
+            const type = document.getElementById('postType').value;
+            const status = document.getElementById('postStatus').value;
+            const client = 'PowerPlate';
+
+            try {
+                let url = `/metrics/posts?client=${client}&start=${start}&end=${end}`;
+                if (source !== 'all') url += `&source=${source}`;
+                if (type !== 'all') url += `&type=${type}`;
+                if (status !== 'all') url += `&status=${status}`;
+
+                const res = await fetch(url);
+                const posts = await res.json();
+
+                document.getElementById('postsCount').innerText = `${posts.length} publicaciones`;
+                renderPosts(posts);
+            } catch (err) {
+                console.error('Error loading posts:', err);
+            }
+        }
+
+        function renderPosts(posts) {
+            const grid = document.getElementById('postsGrid');
+            grid.innerHTML = '';
+
+            posts.forEach(p => {
+                const date = new Date(p.published_at).toLocaleString('es-ES', {
+                    weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                });
+
+                const card = `
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-100 flex flex-col overflow-hidden hover:shadow-md transition">
+                        <!-- Card Header -->
+                        <div class="p-4 flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-full bg-black flex items-center justify-center text-white overflow-hidden border">
+                                    ${p.profile_image ? `<img src="${p.profile_image}">` : `<i class="fab fa-${p.source}"></i>`}
+                                </div>
+                                <div>
+                                    <div class="text-sm font-bold text-gray-800">${p.profile_name || 'PowerPlate'}</div>
+                                    <div class="text-[10px] text-gray-400 font-medium uppercase">${date}</div>
+                                </div>
+                            </div>
+                            <div class="flex gap-1">
+                                <i class="fab fa-${p.source} text-blue-600 text-xs"></i>
+                            </div>
+                        </div>
+
+                        <!-- Content/Caption -->
+                        <div class="px-4 pb-4">
+                            <p class="text-xs text-gray-600 line-clamp-3 leading-relaxed">
+                                ${p.content || 'Sin descripción'}
+                            </p>
+                        </div>
+
+                        <!-- Post Image -->
+                        <div class="aspect-square bg-gray-50 relative overflow-hidden group">
+                            <img src="${p.image_url || 'https://via.placeholder.com/400?text=No+Image'}" 
+                                 class="w-full h-full object-cover transition group-hover:scale-105"
+                                 onerror="this.src='https://via.placeholder.com/400?text=Error+Loading+Image'">
+                            <div class="absolute bottom-2 left-2">
+                                <span class="bg-black/50 text-white text-[10px] px-2 py-1 rounded-md backdrop-blur-sm">
+                                    <i class="fas fa-${p.type === 'video' || p.type === 'reel' ? 'video' : 'image'} mr-1"></i>
+                                    ${p.type.toUpperCase()}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Metrics Grid -->
+                        <div class="p-4 grid grid-cols-2 gap-y-4 gap-x-2 border-t mt-auto">
+                            <div>
+                                <div class="text-[10px] text-gray-400 uppercase font-bold border-b mb-1">Engagements</div>
+                                <div class="text-lg font-bold text-gray-800">${(p.engagements || 0).toLocaleString()}</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] text-gray-400 uppercase font-bold border-b mb-1">Vistas</div>
+                                <div class="text-lg font-bold text-gray-800">${(p.views || 0).toLocaleString()}</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] text-gray-400 uppercase font-bold border-b mb-1">Alcance</div>
+                                <div class="text-lg font-bold text-gray-800">${(p.reach || 0).toLocaleString()}</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] text-gray-400 uppercase font-bold border-b mb-1">Tasa Part.</div>
+                                <div class="text-lg font-bold text-blue-600">${(p.engagement_rate || 0).toFixed(1)}%</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                grid.innerHTML += card;
+            });
+        }
 
         // Registrar plugin de etiquetas globalmente
         Chart.register(ChartDataLabels);
@@ -152,7 +324,7 @@
             const endInput = document.getElementById('endDate').value;
             const platform = document.getElementById('platformFilter').value;
             const client = 'PowerPlate';
-            
+
             // Asegurar formato YYYY-MM-DD
             const start = startInput || new Date(new Date().setDate(new Date().getDate() - 30)).toISOString().split('T')[0];
             const end = endInput || new Date().toISOString().split('T')[0];
@@ -390,10 +562,10 @@
                 return;
             }
 
-            // Agrupar métricas por Conjunto de Anuncios (AdSet)
+            // Agrupar métricas por Conjunto de Tablero (AdSet)
             const groupedByAdSet = {};
             metrics.forEach(m => {
-                const adsetName = m.adset || 'Sin Conjunto de Anuncios';
+                const adsetName = m.adset || 'Sin Conjunto de Tablero';
                 if (!groupedByAdSet[adsetName]) {
                     groupedByAdSet[adsetName] = {
                         campaign: m.campaign,
@@ -408,7 +580,7 @@
             Object.keys(groupedByAdSet).forEach(adsetName => {
                 const group = groupedByAdSet[adsetName];
 
-                // Fila de Cabecera del Conjunto de Anuncios
+                // Fila de Cabecera del Conjunto de Tablero
                 const headerRow = `
                     <tr class="bg-gray-100/50">
                         <td colspan="6" class="py-3 px-4">
@@ -422,7 +594,7 @@
                 `;
                 tbody.innerHTML += headerRow;
 
-                // Filas de los Anuncios
+                // Filas de los Tablero
                 group.ads.forEach(m => {
                     const row = `
                         <tr class="text-sm hover:bg-gray-50 transition border-b border-gray-50">

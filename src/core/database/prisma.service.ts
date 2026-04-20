@@ -21,8 +21,8 @@ export const connectDB = async () => {
   try {
     await prisma.$connect();
     logger.info('📦 Connected to PostgreSQL Database');
-  } catch (error) {
-    logger.error('❌ Failed to connect to Database', error);
+  } catch (error: any) {
+    logger.error(`❌ Database connection failed: ${error.message}`);
     process.exit(1);
   }
 };

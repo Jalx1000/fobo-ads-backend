@@ -26,8 +26,8 @@ export class MetricsRepository {
           date: 'desc',
         },
       });
-    } catch (error) {
-      logger.error('Error fetching metrics from database', error);
+    } catch (error: any) {
+      logger.error(`Error fetching metrics from database: ${error.message}`);
       throw error;
     }
   }
@@ -85,8 +85,8 @@ export class MetricsRepository {
         cpm: impressions > 0 ? (spend / impressions) * 1000 : 0,
         cost_per_result: conversions > 0 ? spend / conversions : 0,
       };
-    } catch (error) {
-      logger.error('Error fetching metrics summary', error);
+    } catch (error: any) {
+      logger.error(`Error fetching metrics summary: ${error.message}`);
       throw error;
     }
   }
@@ -113,8 +113,48 @@ export class MetricsRepository {
           date: 'asc',
         },
       });
-    } catch (error) {
-      logger.error('Error fetching organic metrics', error);
+    } catch (error: any) {
+      logger.error(`Error fetching organic metrics: ${error.message}`);
+      throw error;
+    }
+  }
+
+  static async getPosts(filters: {
+    client?: string;
+    source?: string;
+    type?: string;
+    status?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    try {
+      const { client, source, type, status, startDate, endDate } = filters;
+      
+      const where: any = { 
+        client,
+        type: 'post' // Forzar a buscar solo registros de tipo 'post' en la tabla unificada
+      };
+
+      if (source && source !== 'all') where.source = source;
+      // if (type && type !== 'all') where.type = type; // Comentado por ahora ya que type es fijo
+      // if (status && status !== 'all') where.status = status;
+      
+      if (startDate || endDate) {
+        where.date = {};
+        if (startDate) where.date.gte = startDate;
+        if (endDate) where.date.lte = endDate;
+      }
+
+      logger.debug('Fetching posts with filters:', where);
+
+      return await prisma.metric.findMany({
+        where: where as any,
+        orderBy: {
+          date: 'desc',
+        },
+      });
+    } catch (error: any) {
+      logger.error(`Error fetching posts from database: ${error.message}`);
       throw error;
     }
   }

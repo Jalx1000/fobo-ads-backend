@@ -31,8 +31,9 @@ export class TiktokService {
         message: `Processed ${transformedData.length} TikTok records`,
         count: transformedData.length,
       };
-    } catch (error) {
-      logger.error('Error syncing TikTok metrics', error);
+    } catch (error: any) {
+      const message = error.response?.data?.message || error.message;
+      logger.error(`Error syncing TikTok metrics: ${message}`);
       throw error;
     }
   }

@@ -29,12 +29,19 @@ export class MetaController {
       
       res.status(200).json(result);
     } catch (error: any) {
-      logger.error('Error in MetaController.getMetrics', error);
+      let message = 'Internal Server Error';
+      let status = 500;
+
+      try {
+        status = error.response?.status || 500;
+        message = String(error.response?.data?.error?.message || error.message || 'Unknown Error');
+      } catch (e) {
+        message = 'Error parsing failure message';
+      }
       
-      const status = error.response?.status || 500;
-      const message = error.response?.data?.error?.message || error.message || 'Internal Server Error';
+      logger.error(`Error in MetaController.getMetrics: ${message}`);
       
-      res.status(status).json({ error: message });
+      res.status(status).send({ error: message }); // Use .send instead of .json to be safer
     }
   };
 }

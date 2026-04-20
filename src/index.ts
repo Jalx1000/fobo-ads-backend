@@ -11,8 +11,8 @@ const startServer = async () => {
       logger.info(`🚀 Server running on http://localhost:${port}`);
       logger.info(`Environment: ${config.NODE_ENV}`);
     });
-  } catch (error) {
-    logger.error('Failed to start server:', error);
+  } catch (error: any) {
+    logger.error(`Failed to start server: ${error.message}`);
     process.exit(1);
   }
 };

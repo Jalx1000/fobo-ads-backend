@@ -4,6 +4,7 @@ import cors from 'cors';
 import { MetaController } from './modules/meta/meta.controller';
 import { TiktokController } from './modules/tiktok/tiktok.controller';
 import { MetricsController } from './modules/metrics/metrics.controller';
+import { PostsController } from './modules/posts/posts.controller';
 import { connectDB } from './core/database/prisma.service';
 
 export const createApp = async (): Promise<Application> => {
@@ -21,15 +22,18 @@ export const createApp = async (): Promise<Application> => {
   const metaController = new MetaController();
   const tiktokController = new TiktokController();
   const metricsController = new MetricsController();
+  const postsController = new PostsController();
 
   // Rutas de Sincronización
   app.get('/meta/sync', metaController.getMetrics);
   app.get('/tiktok/sync', tiktokController.getMetrics);
+  app.get('/posts/sync', postsController.syncPosts);
 
   // Rutas de Métricas para el Dashboard
   app.get('/metrics', metricsController.getMetrics);
   app.get('/metrics/summary', metricsController.getSummary);
   app.get('/metrics/organic', metricsController.getOrganicMetrics);
+  app.get('/metrics/posts', metricsController.getPosts);
 
   return app;
 };

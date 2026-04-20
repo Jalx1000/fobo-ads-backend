@@ -67,4 +67,25 @@ export class MetricsController {
       res.status(500).json({ error: error.message || 'Internal Server Error' });
     }
   };
+
+  public getPosts = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { client, source, type, status, start, end } = req.query;
+
+      const filters = {
+        client: client as string,
+        source: source as string,
+        type: type as string,
+        status: status as string,
+        startDate: start as string,
+        endDate: end as string,
+      };
+
+      const result = await this.metricsService.getPosts(filters);
+      res.status(200).json(result);
+    } catch (error: any) {
+      logger.error('Error in MetricsController.getPosts', error);
+      res.status(500).json({ error: error.message || 'Internal Server Error' });
+    }
+  };
 }

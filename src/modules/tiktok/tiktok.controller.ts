@@ -29,10 +29,10 @@ export class TiktokController {
       
       res.status(200).json(result);
     } catch (error: any) {
-      logger.error('Error in TiktokController.getMetrics', error);
-      
       const status = error.response?.status || 500;
       const message = error.response?.data?.message || error.message || 'Internal Server Error';
+      
+      logger.error(`Error in TiktokController.getMetrics: ${message}`);
       
       res.status(status).json({ error: message });
     }

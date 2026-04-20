@@ -26,12 +26,23 @@ export class MetaService {
         logger.info('No metrics found to save.');
       }
 
-      // Sincronizar métricas orgánicas si están configuradas
-      if (config.META_PAGE_ID) {
-        await this.syncPageMetrics(endDate);
-      }
+      // Obtener Tokens de Página dinámicamente
+      const pageTokens = await this.getPageAccessTokens();
+      logger.info(`Found ${Object.keys(pageTokens).length} page tokens`);
+
+      // Sincronizar métricas orgánicas y posts si están configuradas
       if (config.META_INSTAGRAM_BUSINESS_ID) {
-        await this.syncInstagramMetrics(endDate);
+        const pageToken = pageTokens[config.META_PAGE_ID || ''];
+        logger.info(`Syncing Instagram with token: ${pageToken ? 'FOUND' : 'NOT FOUND'}`);
+        await this.syncInstagramMetrics(endDate, pageToken);
+        await this.syncInstagramPosts(pageToken);
+      }
+
+      if (config.META_PAGE_ID) {
+        const pageToken = pageTokens[config.META_PAGE_ID];
+        logger.info(`Syncing Facebook with token: ${pageToken ? 'FOUND' : 'NOT FOUND'}`);
+        await this.syncPageMetrics(endDate, pageToken);
+        await this.syncFacebookPosts(pageToken);
       }
 
       return {
@@ -39,26 +50,47 @@ export class MetaService {
         message: `Processed ${transformedData.length} records and organic metrics`,
         count: transformedData.length,
       };
-    } catch (error) {
-      logger.error('Error syncing Meta metrics', error);
-      throw error;
+    } catch (error: any) {
+      const message = error.response?.data?.error?.message || error.message;
+      logger.error(`Error syncing Meta metrics: ${message}`);
+      throw new Error(message); // Throw a NEW error with only the string message
     }
   }
 
-  private async syncPageMetrics(date: string) {
+  private async getPageAccessTokens(): Promise<Record<string, string>> {
     try {
+      logger.info('Fetching Page Access Tokens from User Token...');
+      const response = await this.apiClient.get('/me/accounts', {
+        params: { access_token: config.META_ACCESS_TOKEN, limit: 100 }
+      });
+      
+      const tokens: Record<string, string> = {};
+      response.data.data.forEach((page: any) => {
+        tokens[page.id] = page.access_token;
+      });
+      
+      return tokens;
+    } catch (error: any) {
+      logger.error(`Error fetching page tokens: ${error.message}`);
+      return {};
+    }
+  }
+
+  private async syncPageMetrics(date: string, pageToken?: string) {
+    try {
+      const token = pageToken || config.META_ACCESS_TOKEN;
       logger.info(`Fetching organic metrics for Facebook Page: ${config.META_PAGE_ID}`);
       
       // Obtener total de fans
       const pageRes = await this.apiClient.get(`/${config.META_PAGE_ID}`, {
-        params: { access_token: config.META_ACCESS_TOKEN, fields: 'fan_count' }
+        params: { access_token: token, fields: 'fan_count' }
       });
       const followersCount = pageRes.data.fan_count || 0;
 
       // Obtener nuevos fans del día
       const insightsRes = await this.apiClient.get(`/${config.META_PAGE_ID}/insights`, {
         params: {
-          access_token: config.META_ACCESS_TOKEN,
+          access_token: token,
           metric: 'page_fan_adds_unique',
           period: 'day',
           until: date
@@ -74,25 +106,26 @@ export class MetaService {
         followers_count: followersCount,
         new_followers: newFollowers
       });
-    } catch (error) {
-      logger.error('Error syncing FB Page metrics', error);
+    } catch (error: any) {
+      logger.error(`Error syncing FB Page metrics: ${error.message}`);
     }
   }
 
-  private async syncInstagramMetrics(date: string) {
+  private async syncInstagramMetrics(date: string, pageToken?: string) {
     try {
+      const token = pageToken || config.META_ACCESS_TOKEN;
       logger.info(`Fetching organic metrics for Instagram: ${config.META_INSTAGRAM_BUSINESS_ID}`);
       
       // Obtener total de seguidores
       const igRes = await this.apiClient.get(`/${config.META_INSTAGRAM_BUSINESS_ID}`, {
-        params: { access_token: config.META_ACCESS_TOKEN, fields: 'followers_count' }
+        params: { access_token: token, fields: 'followers_count' }
       });
       const followersCount = igRes.data.followers_count || 0;
 
       // Obtener nuevos seguidores del día
       const insightsRes = await this.apiClient.get(`/${config.META_INSTAGRAM_BUSINESS_ID}/insights`, {
         params: {
-          access_token: config.META_ACCESS_TOKEN,
+          access_token: token,
           metric: 'follower_count',
           period: 'day',
           until: date
@@ -108,8 +141,130 @@ export class MetaService {
         followers_count: followersCount,
         new_followers: newFollowers
       });
-    } catch (error) {
-      logger.error('Error syncing Instagram metrics', error);
+    } catch (error: any) {
+      logger.error(`Error syncing Instagram metrics: ${error.message}`);
+    }
+  }
+
+  private async syncFacebookPosts(pageToken?: string) {
+    try {
+      const token = pageToken || config.META_ACCESS_TOKEN;
+      logger.info(`Fetching posts for Facebook Page: ${config.META_PAGE_ID}`);
+      
+      // 1. Obtener lista de posts (sin insights para evitar error de deprecación)
+      const response = await this.apiClient.get(`/${config.META_PAGE_ID}/posts`, {
+        params: {
+          access_token: token,
+          fields: 'id,message,full_picture,permalink_url,created_time,type,is_published',
+          limit: 25
+        }
+      });
+
+      const rawPosts = response.data.data || [];
+      logger.info(`Fetched ${rawPosts.length} raw posts from Facebook`);
+
+      const posts = [];
+      
+      // 2. Obtener métricas para cada post individualmente
+      for (const p of rawPosts) {
+        try {
+          const insightsRes = await this.apiClient.get(`/${p.id}/insights`, {
+            params: {
+              access_token: token,
+              metric: 'post_impressions,post_impressions_unique,post_engagements'
+            }
+          });
+
+          const insights = insightsRes.data.data || [];
+          const impressions = insights.find((i: any) => i.name === 'post_impressions')?.values?.[0]?.value || 0;
+          const reach = insights.find((i: any) => i.name === 'post_impressions_unique')?.values?.[0]?.value || 0;
+          const engagements = insights.find((i: any) => i.name === 'post_engagements')?.values?.[0]?.value || 0;
+
+          posts.push({
+            external_id: p.id,
+            source: 'facebook',
+            client: 'PowerPlate',
+            type: p.type || 'post',
+            status: p.is_published ? 'published' : 'unpublished',
+            content: p.message,
+            image_url: p.full_picture,
+            permalink: p.permalink_url,
+            published_at: new Date(p.created_time),
+            profile_name: 'PowerPlate Bolivia',
+            engagements,
+            views: impressions,
+            reach,
+            engagement_rate: impressions > 0 ? (engagements / impressions) * 100 : 0
+          });
+        } catch (e: any) {
+          logger.error(`Error fetching insights for post ${p.id}: ${e.message}`);
+          // Guardar el post aunque no tenga métricas
+          posts.push({
+            external_id: p.id,
+            source: 'facebook',
+            client: 'PowerPlate',
+            type: p.type || 'post',
+            status: p.is_published ? 'published' : 'unpublished',
+            content: p.message,
+            image_url: p.full_picture,
+            permalink: p.permalink_url,
+            published_at: new Date(p.created_time),
+            profile_name: 'PowerPlate Bolivia',
+            engagements: 0,
+            views: 0,
+            reach: 0,
+            engagement_rate: 0
+          });
+        }
+      }
+
+      await MetaRepository.savePosts(posts);
+    } catch (error: any) {
+      const message = error.response?.data?.error?.message || error.message;
+      logger.error(`Error syncing Facebook posts: ${message}`);
+    }
+  }
+
+  private async syncInstagramPosts(pageToken?: string) {
+    try {
+      const token = pageToken || config.META_ACCESS_TOKEN;
+      logger.info(`Fetching media for Instagram: ${config.META_INSTAGRAM_BUSINESS_ID}`);
+      const response = await this.apiClient.get(`/${config.META_INSTAGRAM_BUSINESS_ID}/media`, {
+        params: {
+          access_token: token,
+          fields: 'id,caption,media_url,permalink,timestamp,media_type,insights{name,values}'
+        }
+      });
+
+      const posts = response.data.data.map((p: any) => {
+        const insights = p.insights?.data || [];
+        const impressions = insights.find((i: any) => i.name === 'impressions')?.values?.[0]?.value || 0;
+        const reach = insights.find((i: any) => i.name === 'reach')?.values?.[0]?.value || 0;
+        const engagements = insights.find((i: any) => i.name === 'engagement')?.values?.[0]?.value || 0;
+        const videoViews = insights.find((i: any) => i.name === 'video_views')?.values?.[0]?.value || 0;
+
+        return {
+          external_id: p.id,
+          source: 'instagram',
+          client: 'PowerPlate',
+          type: p.media_type?.toLowerCase() || 'post',
+          status: 'published',
+          content: p.caption,
+          image_url: p.media_url,
+          permalink: p.permalink,
+          published_at: new Date(p.timestamp),
+          profile_name: 'PowerPlate Bolivia',
+          engagements,
+          views: p.media_type === 'VIDEO' ? videoViews : impressions,
+          reach,
+          engagement_rate: impressions > 0 ? (engagements / impressions) * 100 : 0
+        };
+      });
+
+      await MetaRepository.savePosts(posts);
+    } catch (error: any) {
+      const message = error.response?.data?.error?.message || error.message;
+      logger.error(`Error syncing Instagram posts: ${message}`);
     }
   }
 
@@ -119,9 +274,9 @@ export class MetaService {
 
     const params = {
       access_token: config.META_ACCESS_TOKEN,
-      fields: 'ad_id,ad_name,adset_name,campaign_name,impressions,reach,clicks,ctr,spend,actions,ad_creative{image_url,thumbnail_url}',
+      fields: 'ad_id,ad_name,adset_name,campaign_name,impressions,reach,clicks,ctr,spend,actions',
       action_breakdowns: 'action_type',
-      breakdowns: 'publisher_platform', // Add breakdown by platform (facebook, instagram, etc.)
+      breakdowns: 'publisher_platform',
       time_range: JSON.stringify({ since: startDate, until: endDate }),
       level: 'ad',
     };
@@ -129,17 +284,19 @@ export class MetaService {
     logger.debug(`Fetching initial insights page for ${config.META_AD_ACCOUNT_ID}`);
     let response = await this.apiClient.get(url, { params });
 
+    // Obtener creativos por separado para las imágenes
+    const creativesMap = await this.fetchAdCreatives();
+
     while (true) {
       if (response.data && response.data.data) {
         logger.info(`Processing page with ${response.data.data.length} records`);
         const enrichedData = response.data.data.map((item: any) => ({
           ...item,
-          ad_creative_image_url: item.ad_creative?.image_url || item.ad_creative?.thumbnail_url || '',
+          ad_creative_image_url: creativesMap[item.ad_id] || '',
         }));
         allData = allData.concat(enrichedData);
       }
 
-      // Manejar la paginación usando 'next' url provista por la API
       const nextUrl = response.data.paging?.next;
       if (nextUrl) {
         logger.debug('Fetching next insights page...');
@@ -150,5 +307,32 @@ export class MetaService {
     }
 
     return allData;
+  }
+
+  private async fetchAdCreatives(): Promise<Record<string, string>> {
+    try {
+      logger.info('Fetching ad creatives for images...');
+      const url = `/${config.META_API_VERSION}/${config.META_AD_ACCOUNT_ID}/ads`;
+      const params = {
+        access_token: config.META_ACCESS_TOKEN,
+        fields: 'id,adcreatives{image_url,thumbnail_url}',
+        limit: 500
+      };
+
+      const response = await this.apiClient.get(url, { params });
+      const map: Record<string, string> = {};
+
+      response.data.data.forEach((ad: any) => {
+        const creative = ad.adcreatives?.data?.[0];
+        if (creative) {
+          map[ad.id] = creative.image_url || creative.thumbnail_url || '';
+        }
+      });
+
+      return map;
+    } catch (error: any) {
+      logger.error(`Error fetching ad creatives: ${error.message}`);
+      return {};
+    }
   }
 }

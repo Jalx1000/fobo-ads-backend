@@ -39,8 +39,8 @@ export class MetaRepository {
       const results = await prisma.$transaction(operations);
       logger.info(`Successfully saved ${results.length} metrics.`);
       return results;
-    } catch (error) {
-      logger.error('Error saving metrics to the database', error);
+    } catch (error: any) {
+      logger.error(`Error saving metrics to the database: ${error.message}`);
       throw error;
     }
   }
@@ -67,8 +67,36 @@ export class MetaRepository {
         },
         create: data,
       });
-    } catch (error) {
-      logger.error('Error saving organic metrics', error);
+    } catch (error: any) {
+      logger.error(`Error saving organic metrics: ${error.message}`);
+      throw error;
+    }
+  }
+
+  static async savePosts(posts: any[]) {
+    try {
+      const operations = posts.map((post) =>
+        (prisma as any).post.upsert({
+          where: { external_id: post.external_id },
+          update: {
+            type: post.type,
+            status: post.status,
+            content: post.content,
+            image_url: post.image_url,
+            permalink: post.permalink,
+            engagements: post.engagements,
+            views: post.views,
+            reach: post.reach,
+            engagement_rate: post.engagement_rate,
+            profile_name: post.profile_name,
+            profile_image: post.profile_image,
+          },
+          create: post,
+        })
+      );
+      return await prisma.$transaction(operations);
+    } catch (error: any) {
+      logger.error(`Error saving posts to database: ${error.message}`);
       throw error;
     }
   }

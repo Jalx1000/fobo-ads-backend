@@ -39,8 +39,8 @@ export class TiktokRepository {
       const results = await prisma.$transaction(operations);
       logger.info(`Successfully saved ${results.length} TikTok metrics.`);
       return results;
-    } catch (error) {
-      logger.error('Error saving TikTok metrics to the database', error);
+    } catch (error: any) {
+      logger.error(`Error saving TikTok metrics to the database: ${error.message}`);
       throw error;
     }
   }

@@ -45,4 +45,20 @@ export class MetricsService {
       throw error;
     }
   }
+
+  async getPosts(filters: {
+    client?: string;
+    source?: string;
+    type?: string;
+    status?: string;
+    startDate?: string;
+    endDate?: string;
+  }) {
+    try {
+      return await MetricsRepository.getPosts(filters);
+    } catch (error) {
+      logger.error('Error in MetricsService.getPosts', error);
+      throw error;
+    }
+  }
 }

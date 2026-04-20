@@ -9,25 +9,28 @@ datasource db {
 
 model Metric {
   id              String   @id @default(uuid())
-  source          String   // e.g., 'meta', 'tiktok'
+  source          String   // e.g., 'meta', 'tiktok', 'facebook', 'instagram'
   platform        String   @default("all") // e.g., 'facebook', 'instagram'
   client          String   @default("PowerPlate")
-  date            String   // Storing as string 'YYYY-MM-DD'
-  campaign        String
-  adset           String?
-  ad              String?
-  ad_id           String?  // ID único del anuncio en la plataforma
-  image_url       String?  // URL de la imagen del anuncio
-  impressions     Int
-  reach           Int
-  clicks          Int
-  ctr             Float
-  spend           Float
-  conversions     Int
-  cost_per_result Float
+  type            String   @default("ad") // 'ad' o 'post'
+  date            String   // 'YYYY-MM-DD'
+  campaign        String?  // Opcional para posts
+  adset           String?  // Opcional para posts
+  ad              String?  // Nombre del anuncio o título del post
+  ad_id           String?  // ID único en la plataforma (ad_id o post_id)
+  content         String?  @db.Text // Texto del post
+  image_url       String?  @db.Text // URL de la imagen principal
+  permalink       String?  @db.Text // Enlace a la publicación
+  impressions     Int      @default(0)
+  reach           Int      @default(0)
+  clicks          Int      @default(0)
+  ctr             Float    @default(0)
+  spend           Float    @default(0)
+  conversions     Int      @default(0)
+  cost_per_result Float    @default(0)
   createdAt       DateTime @default(now()) @map("created_at")
 
-  @@unique([source, platform, client, date, campaign, adset, ad], name: "metric_unique_constraint")
+  @@unique([source, platform, client, date, campaign, adset, ad, ad_id], name: "metric_unique_constraint")
   @@map("metrics")
 }
 
@@ -42,4 +45,33 @@ model OrganicMetric {
 
   @@unique([source, client, date], name: "organic_unique_constraint")
   @@map("organic_metrics")
+}
+
+model Post {
+  id              String   @id @default(uuid())
+  external_id     String   @unique // ID en Meta/TikTok
+  source          String   // 'facebook', 'instagram'
+  client          String   @default("PowerPlate")
+  type            String   // 'post', 'reel', 'ad'
+  status          String   // 'published', 'sponsored', 'unpublished', 'deleted'
+  content         String?  // Descripción/Caption
+  image_url       String?
+  permalink       String?
+  published_at    DateTime
+  
+  // Perfil que publica
+  profile_name    String?
+  profile_image   String?
+
+  // Métricas acumuladas
+  engagements     Int      @default(0)
+  views           Int      @default(0)
+  reach           Int      @default(0)
+  engagement_rate Float    @default(0)
+
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt      @map("updated_at")
+
+  @@index([client, source, type, status])
+  @@map("posts")
 }
