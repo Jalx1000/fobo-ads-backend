@@ -130,27 +130,24 @@ export class MetricsRepository {
     try {
       const { client, source, type, status, startDate, endDate } = filters;
       
-      const where: any = { 
-        client,
-        type: 'post' // Forzar a buscar solo registros de tipo 'post' en la tabla unificada
-      };
+      const where: any = { client };
 
       if (source && source !== 'all') where.source = source;
-      // if (type && type !== 'all') where.type = type; // Comentado por ahora ya que type es fijo
-      // if (status && status !== 'all') where.status = status;
+      if (type && type !== 'all') where.type = type;
+      if (status && status !== 'all') where.status = status;
       
       if (startDate || endDate) {
-        where.date = {};
-        if (startDate) where.date.gte = startDate;
-        if (endDate) where.date.lte = endDate;
+        where.published_at = {};
+        if (startDate) where.published_at.gte = new Date(startDate);
+        if (endDate) where.published_at.lte = new Date(endDate);
       }
 
       logger.debug('Fetching posts with filters:', where);
 
-      return await prisma.metric.findMany({
-        where: where as any,
+      return await (prisma as any).post.findMany({
+        where,
         orderBy: {
-          date: 'desc',
+          published_at: 'desc',
         },
       });
     } catch (error: any) {

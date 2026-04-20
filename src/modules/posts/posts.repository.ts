@@ -1,51 +1,71 @@
 import { prisma } from '../../core/database/prisma.service';
 import { logger } from '../../core/utils/logger';
+import { z } from 'zod';
+
+const postSchema = z.object({
+  external_id: z.string(),
+  source: z.enum(['facebook', 'instagram']),
+  platform: z.string().optional(),
+  client: z.string().default('PowerPlate'),
+  title: z.string().nullable().optional(),
+  content: z.string().nullable().optional(),
+  author: z.string().nullable().optional(),
+  author_image: z.string().nullable().optional(),
+  type: z.string(),
+  status: z.string(),
+  image_url: z.string().nullable().optional(),
+  permalink: z.string().nullable().optional(),
+  published_at: z.date(),
+  impressions: z.number().default(0),
+  reach: z.number().default(0),
+  engagements: z.number().default(0),
+  clicks: z.number().default(0),
+  engagement_rate: z.number().default(0),
+});
 
 export class PostsRepository {
-  static async saveMetricsBulk(metrics: any[]) {
+  static async saveMetricsBulk(posts: any[]) {
     try {
-      logger.info(`Saving ${metrics.length} posts metrics to the database...`);
+      logger.info(`💾 [PERSISTENCIA] Iniciando guardado de ${posts.length} publicaciones en la tabla 'posts'...`);
       
       const results = [];
-      // Guardar uno por uno para evitar errores masivos y manejar payloads grandes
-      for (const metric of metrics) {
+      for (const post of posts) {
         try {
-          const res = await (prisma as any).metric.upsert({
-            where: {
-              metric_unique_constraint: {
-                source: metric.source,
-                platform: metric.platform,
-                client: metric.client,
-                date: metric.date,
-                campaign: metric.campaign ?? '',
-                adset: metric.adset ?? '',
-                ad: metric.ad ?? '',
-                ad_id: metric.ad_id ?? '',
-              },
-            },
+          // Validación de esquema antes de guardar
+          const validatedPost = postSchema.parse(post);
+          
+          const res = await (prisma as any).post.upsert({
+            where: { external_id: validatedPost.external_id },
             update: {
-              content: metric.content,
-              image_url: metric.image_url,
-              permalink: metric.permalink,
-              impressions: metric.impressions,
-              reach: metric.reach,
-              clicks: metric.clicks,
-              ctr: metric.ctr,
-              conversions: metric.conversions,
-              type: metric.type,
+              title: validatedPost.title,
+              content: validatedPost.content,
+              author: validatedPost.author,
+              author_image: validatedPost.author_image,
+              type: validatedPost.type,
+              status: validatedPost.status,
+              image_url: validatedPost.image_url,
+              permalink: validatedPost.permalink,
+              published_at: validatedPost.published_at,
+              impressions: validatedPost.impressions,
+              reach: validatedPost.reach,
+              engagements: validatedPost.engagements,
+              clicks: validatedPost.clicks,
+              engagement_rate: validatedPost.engagement_rate,
+              platform: validatedPost.platform,
             },
-            create: metric,
+            create: validatedPost,
           });
           results.push(res);
-        } catch (e: any) {
-          logger.error(`Error saving individual post metric ${metric.ad_id}: ${e.message}`);
+          logger.debug(`✅ [PERSISTENCIA] Post guardado: ${validatedPost.external_id} | Tipo: ${validatedPost.type}`);
+        } catch (valError: any) {
+          logger.error(`❌ [VALIDACIÓN] Falló el esquema para el post ${post.external_id}: ${valError.message}`);
         }
       }
 
-      logger.info(`Successfully saved ${results.length} posts metrics.`);
+      logger.info(`📊 [PERSISTENCIA] Proceso finalizado: ${results.length} publicaciones persistidas con éxito.`);
       return results;
     } catch (error: any) {
-      logger.error(`Error saving posts metrics to DB: ${error.message}`);
+      logger.error(`🚨 [PERSISTENCIA] Error fatal en saveMetricsBulk: ${error.message}`);
       throw error;
     }
   }

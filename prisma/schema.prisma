@@ -51,27 +51,28 @@ model Post {
   id              String   @id @default(uuid())
   external_id     String   @unique // ID en Meta/TikTok
   source          String   // 'facebook', 'instagram'
+  platform        String?  // 'facebook', 'instagram'
   client          String   @default("PowerPlate")
+  title           String?  // Título corto o nombre
+  content         String?  @db.Text // Descripción/Caption completa
+  author          String?  // Nombre del perfil que publica
+  author_image    String?  // URL imagen de perfil
   type            String   // 'post', 'reel', 'ad'
   status          String   // 'published', 'sponsored', 'unpublished', 'deleted'
-  content         String?  // Descripción/Caption
-  image_url       String?
-  permalink       String?
+  image_url       String?  @db.Text // URL de la imagen del post
+  permalink       String?  @db.Text // Enlace directo
   published_at    DateTime
   
-  // Perfil que publica
-  profile_name    String?
-  profile_image   String?
-
-  // Métricas acumuladas
-  engagements     Int      @default(0)
-  views           Int      @default(0)
+  // Métricas reales (Engagement)
+  impressions     Int      @default(0)
   reach           Int      @default(0)
+  engagements     Int      @default(0)
+  clicks          Int      @default(0)
   engagement_rate Float    @default(0)
 
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt      @map("updated_at")
 
-  @@index([client, source, type, status])
+  @@index([client, source, type, status, published_at])
   @@map("posts")
 }
