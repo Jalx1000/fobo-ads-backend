@@ -30,13 +30,15 @@ export class MetaService {
       for (const account of adAccounts) {
         try {
           const adsData = await this.fetchAdInsights(account.id, startDate, endDate);
-          const transformedAds = MetaTransformer.transformAds(adsData, account.name);
-          if (transformedAds.length > 0) {
+          if (adsData.length > 0) {
+            const transformedAds = MetaTransformer.transformAds(adsData, account.name);
             await MetaRepository.saveMetrics(transformedAds);
             totalAdsSaved += transformedAds.length;
           }
+          // Pequeña pausa para evitar saturar memoria/conexiones
+          await new Promise(resolve => setTimeout(resolve, 100));
         } catch (e: any) {
-          logger.error(`⚠️ Error al sincronizar cuenta publicitaria ${account.name}: ${e.message}`);
+          logger.error(`⚠️ Error al sincronizar cuenta publicitaria ${account.name} (${account.id}): ${e.message}`);
         }
       }
 
@@ -52,36 +54,52 @@ export class MetaService {
           // 2.1 MÉTRICAS ORGÁNICAS (Seguidores/Fans)
           await this.syncOrganicFollowers(page.id, page.name, page.access_token, endDate);
 
-          // 2.2 Posts de Facebook e Insights reales
-          const fbPosts = await this.fetchFacebookPosts(page.id, page.access_token);
-          const normalizedFb = [];
-          for (const p of fbPosts) {
-            const insights = await this.fetchFacebookPostInsights(p.id, page.access_token);
-            normalizedFb.push(MetaTransformer.normalizeFacebookPost(p, insights, page.name));
-          }
-          if (normalizedFb.length > 0) {
+          // 2.2 Posts de Facebook e Insights reales (FILTRADO POR FECHA)
+          const fbPosts = await this.fetchFacebookPosts(page.id, page.access_token, startDate, endDate);
+          if (fbPosts.length > 0) {
+            logger.info(`📸 Obteniendo insights para ${fbPosts.length} posts de FB en ${page.name}...`);
+            const normalizedFb: any[] = [];
+            
+            // Procesar en lotes de 50 para insights
+            for (let i = 0; i < fbPosts.length; i += 50) {
+              const chunk = fbPosts.slice(i, i + 50);
+              const postIds = chunk.map(p => p.id);
+              const insightsMap = await this.fetchBulkPostInsights(postIds, page.access_token);
+              
+              chunk.forEach(p => {
+                normalizedFb.push(MetaTransformer.normalizeFacebookPost(p, insightsMap[p.id] || [], page.name));
+              });
+            }
             await MetaRepository.savePosts(normalizedFb);
             totalPostsSaved += normalizedFb.length;
           }
 
-          // 2.3 Cuenta de Instagram e Insights
+          // 2.3 Cuenta de Instagram vinculada
           const igId = await this.getInstagramAccountId(page.id, page.access_token);
           if (igId) {
             await this.syncInstagramFollowers(igId, page.name, page.access_token, endDate);
 
-            const igMedia = await this.fetchInstagramMedia(igId, page.access_token);
-            const normalizedIg = [];
-            for (const media of igMedia) {
-              const insights = await this.fetchInstagramInsights(media.id, page.access_token);
-              normalizedIg.push(MetaTransformer.normalizeInstagramPost(media, insights, page.name));
-            }
-            if (normalizedIg.length > 0) {
+            const igMedia = await this.fetchInstagramMedia(igId, page.access_token, startDate, endDate);
+            if (igMedia.length > 0) {
+              logger.info(`📸 Obteniendo insights para ${igMedia.length} media de IG en ${page.name}...`);
+              const normalizedIg: any[] = [];
+              
+              for (let i = 0; i < igMedia.length; i += 50) {
+                const chunk = igMedia.slice(i, i + 50);
+                const mediaIds = chunk.map(m => m.id);
+                const insightsMap = await this.fetchBulkInstagramInsights(mediaIds, page.access_token);
+
+                chunk.forEach(media => {
+                  normalizedIg.push(MetaTransformer.normalizeInstagramPost(media, insightsMap[media.id] || [], page.name));
+                });
+              }
               await MetaRepository.savePosts(normalizedIg);
               totalPostsSaved += normalizedIg.length;
             }
           }
+          await new Promise(resolve => setTimeout(resolve, 200));
         } catch (e: any) {
-          logger.error(`⚠️ Error al procesar página ${page.name}: ${e.message}`);
+          logger.error(`⚠️ Error al procesar página ${page.name} (${page.id}): ${e.message}`);
         }
       }
 
@@ -145,12 +163,14 @@ export class MetaService {
     return [...(owned.data.data || []), ...(client.data.data || [])];
   }
 
-  private async fetchFacebookPosts(pageId: string, pageToken: string): Promise<any[]> {
+  private async fetchFacebookPosts(pageId: string, pageToken: string, start: string, end: string): Promise<any[]> {
     const res = await this.apiClient.get(`/${pageId}/posts`, {
       params: {
         access_token: pageToken,
         fields: 'id,message,created_time,full_picture,permalink_url',
-        limit: 25
+        since: start,
+        until: end,
+        limit: 100
       }
     });
     return res.data.data || [];
@@ -167,6 +187,48 @@ export class MetaService {
       return res.data.data || [];
     } catch (e: any) {
       return [];
+    }
+  }
+
+  private async fetchBulkPostInsights(postIds: string[], pageToken: string): Promise<Record<string, any[]>> {
+    try {
+      const res = await this.apiClient.get('/', {
+        params: {
+          access_token: pageToken,
+          ids: postIds.join(','),
+          fields: 'insights{name,values}'
+        }
+      });
+      
+      const map: Record<string, any[]> = {};
+      Object.keys(res.data).forEach(id => {
+        map[id] = res.data[id].insights?.data || [];
+      });
+      return map;
+    } catch (e: any) {
+      logger.error(`Error in fetchBulkPostInsights: ${e.message}`);
+      return {};
+    }
+  }
+
+  private async fetchBulkInstagramInsights(mediaIds: string[], pageToken: string): Promise<Record<string, any[]>> {
+    try {
+      const res = await this.apiClient.get('/', {
+        params: {
+          access_token: pageToken,
+          ids: mediaIds.join(','),
+          fields: 'insights.metric(impressions,reach,engagement,video_views,saved)'
+        }
+      });
+
+      const map: Record<string, any[]> = {};
+      Object.keys(res.data).forEach(id => {
+        map[id] = res.data[id].insights?.data || [];
+      });
+      return map;
+    } catch (e: any) {
+      logger.error(`Error in fetchBulkInstagramInsights: ${e.message}`);
+      return {};
     }
   }
 
@@ -235,12 +297,17 @@ export class MetaService {
     return res.data.instagram_business_account?.id || null;
   }
 
-  private async fetchInstagramMedia(igId: string, pageToken: string): Promise<any[]> {
+  private async fetchInstagramMedia(igId: string, pageToken: string, start: string, end: string): Promise<any[]> {
+    // Nota: La API de IG Media no soporta 'since'/'until' directamente en el endpoint /media.
+    // Se debe filtrar manualmente o usar limit y paginación si se requiere un rango exacto.
+    // Para v25.0, intentaremos pasarlos como params.
     const res = await this.apiClient.get(`/${igId}/media`, {
       params: {
         access_token: pageToken,
         fields: 'id,caption,media_type,media_url,permalink,timestamp',
-        limit: 25
+        since: start,
+        until: end,
+        limit: 100
       }
     });
     return res.data.data || [];
@@ -254,7 +321,9 @@ export class MetaService {
           metric: 'impressions,reach,engagement,video_views'
         }
       });
-      return res.data.data || [];
+      const data = res.data.data || [];
+      logger.debug(`Raw IG Insights for ${mediaId}:`, { data });
+      return data;
     } catch (e) {
       return [];
     }

@@ -26,40 +26,51 @@ const postSchema = z.object({
 export class MetaRepository {
   /**
    * Guarda métricas de anuncios (Publicidad pagada)
+   * Procesa en lotes para evitar errores de memoria y saturación de la DB
    */
   static async saveMetrics(metrics: any[]) {
     try {
       logger.info(`💾 Persistiendo ${metrics.length} métricas de anuncios...`);
       
-      const operations = metrics.map((metric) =>
-        (prisma as any).metric.upsert({
-          where: {
-            metric_unique_constraint: {
-              source: metric.source,
-              platform: metric.platform,
-              client: metric.client,
-              date: metric.date,
-              campaign: metric.campaign ?? '',
-              adset: metric.adset ?? '',
-              ad: metric.ad ?? '',
-              ad_id: metric.ad_id ?? '',
-            },
-          },
-          update: {
-            impressions: metric.impressions,
-            reach: metric.reach,
-            clicks: metric.clicks,
-            ctr: metric.ctr,
-            spend: metric.spend,
-            conversions: metric.conversions,
-            cost_per_result: metric.cost_per_result,
-            image_url: metric.image_url,
-          },
-          create: metric,
-        })
-      );
+      const BATCH_SIZE = 50;
+      const results = [];
 
-      return await prisma.$transaction(operations);
+      for (let i = 0; i < metrics.length; i += BATCH_SIZE) {
+        const batch = metrics.slice(i, i + BATCH_SIZE);
+        const operations = batch.map((metric) =>
+          (prisma as any).metric.upsert({
+            where: {
+              metric_unique_constraint: {
+                source: metric.source,
+                platform: metric.platform,
+                client: metric.client,
+                date: metric.date,
+                campaign: metric.campaign ?? '',
+                adset: metric.adset ?? '',
+                ad: metric.ad ?? '',
+                ad_id: metric.ad_id ?? '',
+              },
+            },
+            update: {
+              impressions: metric.impressions,
+              reach: metric.reach,
+              clicks: metric.clicks,
+              ctr: metric.ctr,
+              spend: metric.spend,
+              conversions: metric.conversions,
+              cost_per_result: metric.cost_per_result,
+              image_url: metric.image_url,
+            },
+            create: metric,
+          })
+        );
+
+        const batchResults = await prisma.$transaction(operations);
+        results.push(...batchResults);
+        logger.debug(`✅ Lote de anuncios procesado: ${Math.min(i + BATCH_SIZE, metrics.length)}/${metrics.length}`);
+      }
+
+      return results;
     } catch (error: any) {
       logger.error(`❌ Error en MetaRepository.saveMetrics: ${error.message}`);
       throw error;
@@ -99,16 +110,20 @@ export class MetaRepository {
 
   /**
    * Guarda posts orgánicos de FB e IG
+   * Procesa en lotes pequeños para mayor estabilidad (evitar OOM)
    */
   static async savePosts(posts: any[]) {
     try {
       logger.info(`💾 Persistiendo ${posts.length} posts orgánicos...`);
       
+      const BATCH_SIZE = 15; // Reducido para evitar saturación de memoria por descripciones largas
       const results = [];
-      for (const post of posts) {
-        try {
+
+      for (let i = 0; i < posts.length; i += BATCH_SIZE) {
+        const batch = posts.slice(i, i + BATCH_SIZE);
+        const operations = batch.map((post) => {
           const validated = postSchema.parse(post);
-          const res = await (prisma as any).post.upsert({
+          return (prisma as any).post.upsert({
             where: { external_id: validated.external_id },
             update: {
               title: validated.title,
@@ -129,11 +144,13 @@ export class MetaRepository {
             },
             create: validated,
           });
-          results.push(res);
-        } catch (e: any) {
-          logger.error(`⚠️ Error validando/guardando post ${post.external_id}: ${e.message}`);
-        }
+        });
+        
+        const batchResults = await prisma.$transaction(operations);
+        results.push(...batchResults);
+        logger.debug(`✅ Lote de posts procesado: ${Math.min(i + BATCH_SIZE, posts.length)}/${posts.length}`);
       }
+
       return results;
     } catch (error: any) {
       logger.error(`❌ Error en MetaRepository.savePosts: ${error.message}`);

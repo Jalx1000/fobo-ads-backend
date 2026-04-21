@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 
 export class TiktokTransformer {
-  static transform(data: any[]): Prisma.MetricCreateManyInput[] {
+  static transform(data: any[], clientName: string = 'TikTok Ads'): Prisma.MetricCreateManyInput[] {
     return data.map((item) => {
       const spend = Number(item.spend) || 0;
       const conversions = Number(item.conversion) || Number(item.total_conversion) || 0;
@@ -9,6 +9,7 @@ export class TiktokTransformer {
 
       return {
         source: 'tiktok',
+        client: clientName,
         date: item.stat_time_day ? item.stat_time_day.split(' ')[0] : 'Unknown', // YYYY-MM-DD
         campaign: item.campaign_name || 'Unknown',
         adset: item.adgroup_name || '',

@@ -42,9 +42,13 @@ export class MetaTransformer {
    * Normaliza un post de Facebook al formato de la tabla 'posts'
    */
   static normalizeFacebookPost(post: any, insights: any[], clientName: string): any {
-    const impressions = insights.find((i: any) => i.name === 'post_impressions')?.values?.[0]?.value || 0;
-    const reach = insights.find((i: any) => i.name === 'post_impressions_unique')?.values?.[0]?.value || 0;
-    const engagedUsers = insights.find((i: any) => i.name === 'post_engaged_users')?.values?.[0]?.value || 0;
+    const impressionsObj = insights.find((i: any) => i.name === 'post_impressions');
+    const reachObj = insights.find((i: any) => i.name === 'post_impressions_unique');
+    const engagedUsersObj = insights.find((i: any) => i.name === 'post_engaged_users');
+    
+    const impressions = impressionsObj?.values?.[0]?.value || 0;
+    const reach = reachObj?.values?.[0]?.value || 0;
+    const engagedUsers = engagedUsersObj?.values?.[0]?.value || 0;
     
     return {
       external_id: post.id,
@@ -72,10 +76,20 @@ export class MetaTransformer {
    * Normaliza un post de Instagram al formato de la tabla 'posts'
    */
   static normalizeInstagramPost(media: any, insights: any[], clientName: string): any {
-    const impressions = insights.find((i: any) => i.name === 'impressions')?.values?.[0]?.value || 0;
-    const reach = insights.find((i: any) => i.name === 'reach')?.values?.[0]?.value || 0;
-    const engagement = insights.find((i: any) => i.name === 'engagement')?.values?.[0]?.value || 0;
-    const videoViews = insights.find((i: any) => i.name === 'video_views')?.values?.[0]?.value || 0;
+    const impressionsObj = insights.find((i: any) => i.name === 'impressions');
+    const reachObj = insights.find((i: any) => i.name === 'reach');
+    const engagementObj = insights.find((i: any) => i.name === 'engagement');
+    const videoViewsObj = insights.find((i: any) => i.name === 'video_views');
+    const savedObj = insights.find((i: any) => i.name === 'saved');
+
+    const impressions = impressionsObj?.values?.[0]?.value || 0;
+    const reach = reachObj?.values?.[0]?.value || 0;
+    const engagement = engagementObj?.values?.[0]?.value || 0;
+    const videoViews = videoViewsObj?.values?.[0]?.value || 0;
+    const saved = savedObj?.values?.[0]?.value || 0;
+
+    // Engagement IG = engagement nativo (likes+comments) + saves
+    const totalEngagement = Number(engagement) + Number(saved);
 
     // Para videos/reels usamos video_views como vistas, para fotos usamos impressions
     const views = (media.media_type === 'VIDEO' || media.media_type === 'REELS') ? Number(videoViews) : Number(impressions);
@@ -96,9 +110,9 @@ export class MetaTransformer {
       published_at: new Date(media.timestamp),
       impressions: views,          // Vistas
       reach: Number(reach),        // Alcance
-      engagements: Number(engagement), // Engagement
+      engagements: totalEngagement, // Engagement
       clicks: 0,
-      engagement_rate: views > 0 ? (Number(engagement) / views) * 100 : 0
+      engagement_rate: views > 0 ? (totalEngagement / views) * 100 : 0
     };
   }
 }

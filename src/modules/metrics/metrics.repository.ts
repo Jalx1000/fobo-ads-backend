@@ -2,93 +2,86 @@ import { prisma } from '../../core/database/prisma.service';
 import { logger } from '../../core/utils/logger';
 
 export class MetricsRepository {
+  // src/modules/metrics/metrics.repository.ts
+
   static async getMetrics(filters: {
     client?: string;
     source?: string;
-    platform?: string; // Nuevo filtro
+    platform?: string;
     startDate?: string;
     endDate?: string;
   }) {
-    try {
-      const { client, source, platform, startDate, endDate } = filters;
-      
-      return await prisma.metric.findMany({
-        where: {
-          client: client,
-          source: source,
-          platform: platform, // Aplicar filtro de plataforma
-          date: {
-            gte: startDate,
-            lte: endDate,
-          },
-        } as any,
-        orderBy: {
-          date: 'desc',
-        },
-      });
-    } catch (error: any) {
-      logger.error(`Error fetching metrics from database: ${error.message}`);
-      throw error;
+    const { client, source, platform, startDate, endDate } = filters;
+
+    const where: any = {};
+
+    if (client) where.client = client;
+    if (source && source !== 'all') where.source = source;
+    if (platform && platform !== 'all') where.platform = platform;
+    where.type = 'ad'; // ← SIEMPRE filtrar solo ads, no posts
+
+    if (startDate || endDate) {
+      where.date = {};
+      if (startDate) where.date.gte = startDate;
+      if (endDate) where.date.lte = endDate;
     }
+
+    return await prisma.metric.findMany({
+      where,
+      orderBy: { date: 'desc' },
+    });
   }
 
   static async getSummary(filters: {
     client?: string;
     source?: string;
-    platform?: string; // Nuevo filtro
+    platform?: string;
     startDate?: string;
     endDate?: string;
   }) {
-    try {
-      const { client, source, platform, startDate, endDate } = filters;
+    const { client, source, platform, startDate, endDate } = filters;
 
-      const aggregations = await prisma.metric.aggregate({
-        where: {
-          client: client,
-          source: source,
-          platform: platform, // Aplicar filtro de plataforma
-          date: {
-            gte: startDate,
-            lte: endDate,
-          },
-        } as any,
-        _sum: {
-          impressions: true,
-          reach: true,
-          clicks: true,
-          spend: true,
-          conversions: true,
-        },
-      });
+    const where: any = {};
 
-      const totals = aggregations._sum || {
-        impressions: 0,
-        reach: 0,
-        clicks: 0,
-        spend: 0,
-        conversions: 0,
-      };
-      
-      const spend = totals.spend || 0;
-      const clicks = totals.clicks || 0;
-      const impressions = totals.impressions || 0;
-      const conversions = totals.conversions || 0;
+    if (client) where.client = client;
+    if (source && source !== 'all') where.source = source;
+    if (platform && platform !== 'all') where.platform = platform;
+    where.type = 'ad';
 
-      return {
-        impressions,
-        reach: totals.reach || 0,
-        clicks,
-        spend,
-        conversions,
-        ctr: impressions > 0 ? (clicks / impressions) * 100 : 0,
-        cpc: clicks > 0 ? spend / clicks : 0,
-        cpm: impressions > 0 ? (spend / impressions) * 1000 : 0,
-        cost_per_result: conversions > 0 ? spend / conversions : 0,
-      };
-    } catch (error: any) {
-      logger.error(`Error fetching metrics summary: ${error.message}`);
-      throw error;
+    if (startDate || endDate) {
+      where.date = {};
+      if (startDate) where.date.gte = startDate;
+      if (endDate) where.date.lte = endDate;
     }
+
+    const aggregations = await prisma.metric.aggregate({
+      where,
+      _sum: {
+        impressions: true,
+        reach: true,
+        clicks: true,
+        spend: true,
+        conversions: true,
+      },
+    });
+
+    const totals = aggregations._sum;
+    const spend = totals.spend ?? 0;
+    const clicks = totals.clicks ?? 0;
+    const impressions = totals.impressions ?? 0;
+    const conversions = totals.conversions ?? 0;
+
+    return {
+      impressions,
+      reach: totals.reach ?? 0,
+      clicks,
+      spend,
+      conversions,
+      ctr: impressions > 0 ? (clicks / impressions) * 100 : 0,
+      cpc: clicks > 0 ? spend / clicks : 0,
+      cpm: impressions > 0 ? (spend / impressions) * 1000 : 0,
+      cost_per_result: conversions > 0 ? spend / conversions : 0,
+    };
   }
 
   static async getOrganicMetrics(filters: {
@@ -99,7 +92,7 @@ export class MetricsRepository {
   }) {
     try {
       const { client, source, startDate, endDate } = filters;
-      
+
       return await (prisma as any).organicMetric.findMany({
         where: {
           client: client,
@@ -129,13 +122,13 @@ export class MetricsRepository {
   }) {
     try {
       const { client, source, type, status, startDate, endDate } = filters;
-      
+
       const where: any = { client };
 
       if (source && source !== 'all') where.source = source;
       if (type && type !== 'all') where.type = type;
       if (status && status !== 'all') where.status = status;
-      
+
       if (startDate || endDate) {
         where.published_at = {};
         if (startDate) where.published_at.gte = new Date(startDate);
@@ -166,12 +159,12 @@ export class MetricsRepository {
         select: { client: true },
         distinct: ['client'],
       });
-      
+
       const allClients = new Set([
         ...metricsClients.map((c: any) => c.client),
         ...postsClients.map((c: any) => c.client)
       ]);
-      
+
       return Array.from(allClients).filter(Boolean).sort();
     } catch (error: any) {
       logger.error(`Error fetching clients: ${error.message}`);
