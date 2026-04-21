@@ -15,6 +15,7 @@ const envSchema = z.object({
   META_PAGE_ID: z.string().optional(),
   META_INSTAGRAM_BUSINESS_ID: z.string().optional(),
   META_BUSINESS_MANAGER_ID: z.string().optional(),
+  META_APP_ID: z.string().optional(),
 });
 
 const _env = envSchema.safeParse(process.env);

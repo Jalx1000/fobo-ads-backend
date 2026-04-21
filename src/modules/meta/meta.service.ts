@@ -28,11 +28,15 @@ export class MetaService {
 
       let totalAdsSaved = 0;
       for (const account of adAccounts) {
-        const adsData = await this.fetchAdInsights(account.id, startDate, endDate);
-        const transformedAds = MetaTransformer.transformAds(adsData, account.name);
-        if (transformedAds.length > 0) {
-          await MetaRepository.saveMetrics(transformedAds);
-          totalAdsSaved += transformedAds.length;
+        try {
+          const adsData = await this.fetchAdInsights(account.id, startDate, endDate);
+          const transformedAds = MetaTransformer.transformAds(adsData, account.name);
+          if (transformedAds.length > 0) {
+            await MetaRepository.saveMetrics(transformedAds);
+            totalAdsSaved += transformedAds.length;
+          }
+        } catch (e: any) {
+          logger.error(`⚠️ Error al sincronizar cuenta publicitaria ${account.name}: ${e.message}`);
         }
       }
 
@@ -42,27 +46,42 @@ export class MetaService {
 
       let totalPostsSaved = 0;
       for (const page of pages) {
-        // 2.1 Posts de Facebook
-        const fbPosts = await this.fetchFacebookPosts(page.id, page.access_token);
-        const normalizedFb = fbPosts.map(p => MetaTransformer.normalizeFacebookPost(p, page.name));
-        if (normalizedFb.length > 0) {
-          await MetaRepository.savePosts(normalizedFb);
-          totalPostsSaved += normalizedFb.length;
-        }
+        try {
+          logger.info(`📄 Procesando página: ${page.name} (${page.id})`);
 
-        // 2.2 Cuenta de Instagram e Insights
-        const igId = await this.getInstagramAccountId(page.id, page.access_token);
-        if (igId) {
-          const igMedia = await this.fetchInstagramMedia(igId, page.access_token);
-          const normalizedIg = [];
-          for (const media of igMedia) {
-            const insights = await this.fetchInstagramInsights(media.id, page.access_token);
-            normalizedIg.push(MetaTransformer.normalizeInstagramPost(media, insights, page.name));
+          // 2.1 MÉTRICAS ORGÁNICAS (Seguidores/Fans)
+          await this.syncOrganicFollowers(page.id, page.name, page.access_token, endDate);
+
+          // 2.2 Posts de Facebook e Insights reales
+          const fbPosts = await this.fetchFacebookPosts(page.id, page.access_token);
+          const normalizedFb = [];
+          for (const p of fbPosts) {
+            const insights = await this.fetchFacebookPostInsights(p.id, page.access_token);
+            normalizedFb.push(MetaTransformer.normalizeFacebookPost(p, insights, page.name));
           }
-          if (normalizedIg.length > 0) {
-            await MetaRepository.savePosts(normalizedIg);
-            totalPostsSaved += normalizedIg.length;
+          if (normalizedFb.length > 0) {
+            await MetaRepository.savePosts(normalizedFb);
+            totalPostsSaved += normalizedFb.length;
           }
+
+          // 2.3 Cuenta de Instagram e Insights
+          const igId = await this.getInstagramAccountId(page.id, page.access_token);
+          if (igId) {
+            await this.syncInstagramFollowers(igId, page.name, page.access_token, endDate);
+
+            const igMedia = await this.fetchInstagramMedia(igId, page.access_token);
+            const normalizedIg = [];
+            for (const media of igMedia) {
+              const insights = await this.fetchInstagramInsights(media.id, page.access_token);
+              normalizedIg.push(MetaTransformer.normalizeInstagramPost(media, insights, page.name));
+            }
+            if (normalizedIg.length > 0) {
+              await MetaRepository.savePosts(normalizedIg);
+              totalPostsSaved += normalizedIg.length;
+            }
+          }
+        } catch (e: any) {
+          logger.error(`⚠️ Error al procesar página ${page.name}: ${e.message}`);
         }
       }
 
@@ -84,18 +103,17 @@ export class MetaService {
   // --- MÉTODOS DE EXTRACCIÓN (API CALLS) ---
 
   private async getAdAccounts(): Promise<any[]> {
-    const owned = await this.apiClient.get(`/${this.businessId}/owned_ad_accounts`, {
-      params: { access_token: this.systemToken, fields: 'id,account_id,name' }
-    });
-    const client = await this.apiClient.get(`/${this.businessId}/client_ad_accounts`, {
-      params: { access_token: this.systemToken, fields: 'id,account_id,name' }
-    });
+    const params: any = { access_token: this.systemToken, fields: 'id,account_id,name' };
+    if (config.META_APP_ID) params.app_id = config.META_APP_ID;
+
+    const owned = await this.apiClient.get(`/${this.businessId}/owned_ad_accounts`, { params });
+    const client = await this.apiClient.get(`/${this.businessId}/client_ad_accounts`, { params });
     return [...(owned.data.data || []), ...(client.data.data || [])];
   }
 
   private async fetchAdInsights(accountId: string, start: string, end: string): Promise<any[]> {
     let allData: any[] = [];
-    const params = {
+    const params: any = {
       access_token: this.systemToken,
       level: 'ad',
       time_range: JSON.stringify({ since: start, until: end }),
@@ -103,6 +121,10 @@ export class MetaService {
       breakdowns: 'publisher_platform',
       limit: 100
     };
+
+    if (config.META_APP_ID) {
+      params.app_id = config.META_APP_ID;
+    }
 
     let response = await this.apiClient.get(`/${accountId}/insights`, { params });
     while (response.data?.data) {
@@ -115,12 +137,11 @@ export class MetaService {
   }
 
   private async getPages(): Promise<any[]> {
-    const owned = await this.apiClient.get(`/${this.businessId}/owned_pages`, {
-      params: { access_token: this.systemToken, fields: 'id,name,access_token' }
-    });
-    const client = await this.apiClient.get(`/${this.businessId}/client_pages`, {
-      params: { access_token: this.systemToken, fields: 'id,name,access_token' }
-    });
+    const params: any = { access_token: this.systemToken, fields: 'id,name,access_token' };
+    if (config.META_APP_ID) params.app_id = config.META_APP_ID;
+
+    const owned = await this.apiClient.get(`/${this.businessId}/owned_pages`, { params });
+    const client = await this.apiClient.get(`/${this.businessId}/client_pages`, { params });
     return [...(owned.data.data || []), ...(client.data.data || [])];
   }
 
@@ -128,11 +149,83 @@ export class MetaService {
     const res = await this.apiClient.get(`/${pageId}/posts`, {
       params: {
         access_token: pageToken,
-        fields: 'id,message,created_time,full_picture,permalink_url,reactions.summary(true),comments.summary(true),shares',
+        fields: 'id,message,created_time,full_picture,permalink_url',
         limit: 25
       }
     });
     return res.data.data || [];
+  }
+
+  private async fetchFacebookPostInsights(postId: string, pageToken: string): Promise<any[]> {
+    try {
+      const res = await this.apiClient.get(`/${postId}/insights`, {
+        params: {
+          access_token: pageToken,
+          metric: 'post_impressions,post_impressions_unique,post_engaged_users'
+        }
+      });
+      return res.data.data || [];
+    } catch (e: any) {
+      return [];
+    }
+  }
+
+  private async syncOrganicFollowers(pageId: string, clientName: string, pageToken: string, date: string) {
+    try {
+      const pageRes = await this.apiClient.get(`/${pageId}`, {
+        params: { access_token: pageToken, fields: 'fan_count' }
+      });
+      const fanCount = pageRes.data.fan_count || 0;
+
+      const insightsRes = await this.apiClient.get(`/${pageId}/insights`, {
+        params: {
+          access_token: pageToken,
+          metric: 'page_fan_adds_unique',
+          period: 'day',
+          until: date
+        }
+      });
+      const newFans = insightsRes.data.data?.[0]?.values?.[0]?.value || 0;
+
+      await MetaRepository.saveOrganicMetrics({
+        source: 'facebook',
+        client: clientName,
+        date,
+        followers_count: fanCount,
+        new_followers: newFans
+      });
+    } catch (e: any) {
+      logger.error(`Error syncOrganicFollowers for ${clientName}: ${e.message}`);
+    }
+  }
+
+  private async syncInstagramFollowers(igId: string, clientName: string, pageToken: string, date: string) {
+    try {
+      const igRes = await this.apiClient.get(`/${igId}`, {
+        params: { access_token: pageToken, fields: 'followers_count' }
+      });
+      const followersCount = igRes.data.followers_count || 0;
+
+      const insightsRes = await this.apiClient.get(`/${igId}/insights`, {
+        params: {
+          access_token: pageToken,
+          metric: 'follower_count',
+          period: 'day',
+          until: date
+        }
+      });
+      const newFollowers = insightsRes.data.data?.[0]?.values?.[0]?.value || 0;
+
+      await MetaRepository.saveOrganicMetrics({
+        source: 'instagram',
+        client: clientName,
+        date,
+        followers_count: followersCount,
+        new_followers: newFollowers
+      });
+    } catch (e: any) {
+      logger.error(`Error syncInstagramFollowers for ${clientName}: ${e.message}`);
+    }
   }
 
   private async getInstagramAccountId(pageId: string, pageToken: string): Promise<string | null> {
@@ -158,7 +251,7 @@ export class MetaService {
       const res = await this.apiClient.get(`/${mediaId}/insights`, {
         params: {
           access_token: pageToken,
-          metric: 'impressions,reach,engagement,saved'
+          metric: 'impressions,reach,engagement,video_views'
         }
       });
       return res.data.data || [];

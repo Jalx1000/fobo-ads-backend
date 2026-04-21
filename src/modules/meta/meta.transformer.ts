@@ -41,12 +41,11 @@ export class MetaTransformer {
   /**
    * Normaliza un post de Facebook al formato de la tabla 'posts'
    */
-  static normalizeFacebookPost(post: any, clientName: string): any {
-    const reactions = post.reactions?.summary?.total_count || 0;
-    const comments = post.comments?.summary?.total_count || 0;
-    const shares = post.shares?.count || 0;
-    const totalEngagement = reactions + comments + shares;
-
+  static normalizeFacebookPost(post: any, insights: any[], clientName: string): any {
+    const impressions = insights.find((i: any) => i.name === 'post_impressions')?.values?.[0]?.value || 0;
+    const reach = insights.find((i: any) => i.name === 'post_impressions_unique')?.values?.[0]?.value || 0;
+    const engagedUsers = insights.find((i: any) => i.name === 'post_engaged_users')?.values?.[0]?.value || 0;
+    
     return {
       external_id: post.id,
       source: 'facebook',
@@ -61,11 +60,11 @@ export class MetaTransformer {
       image_url: post.full_picture || null,
       permalink: post.permalink_url || null,
       published_at: new Date(post.created_time),
-      impressions: 0, // FB API no da impresiones orgánicas fácilmente sin Page Token
-      reach: 0,
-      engagements: totalEngagement,
+      impressions: Number(impressions), // Vistas
+      reach: Number(reach),           // Alcance
+      engagements: Number(engagedUsers), // Engagement
       clicks: 0,
-      engagement_rate: 0
+      engagement_rate: impressions > 0 ? (Number(engagedUsers) / Number(impressions)) * 100 : 0
     };
   }
 
@@ -76,6 +75,10 @@ export class MetaTransformer {
     const impressions = insights.find((i: any) => i.name === 'impressions')?.values?.[0]?.value || 0;
     const reach = insights.find((i: any) => i.name === 'reach')?.values?.[0]?.value || 0;
     const engagement = insights.find((i: any) => i.name === 'engagement')?.values?.[0]?.value || 0;
+    const videoViews = insights.find((i: any) => i.name === 'video_views')?.values?.[0]?.value || 0;
+
+    // Para videos/reels usamos video_views como vistas, para fotos usamos impressions
+    const views = (media.media_type === 'VIDEO' || media.media_type === 'REELS') ? Number(videoViews) : Number(impressions);
 
     return {
       external_id: media.id,
@@ -91,11 +94,11 @@ export class MetaTransformer {
       image_url: media.media_url || null,
       permalink: media.permalink || null,
       published_at: new Date(media.timestamp),
-      impressions: Number(impressions),
-      reach: Number(reach),
-      engagements: Number(engagement),
+      impressions: views,          // Vistas
+      reach: Number(reach),        // Alcance
+      engagements: Number(engagement), // Engagement
       clicks: 0,
-      engagement_rate: impressions > 0 ? (Number(engagement) / impressions) * 100 : 0
+      engagement_rate: views > 0 ? (Number(engagement) / views) * 100 : 0
     };
   }
 }

@@ -5,7 +5,7 @@ import { z } from 'zod';
 const postSchema = z.object({
   external_id: z.string(),
   source: z.string(),
-  platform: z.string().optional(),
+  platform: z.string().optional().nullable(),
   client: z.string(),
   title: z.string().nullable().optional(),
   content: z.string().nullable().optional(),
@@ -67,6 +67,37 @@ export class MetaRepository {
   }
 
   /**
+   * Guarda métricas orgánicas de seguidores (fans/followers)
+   */
+  static async saveOrganicMetrics(data: {
+    source: string;
+    client: string;
+    date: string;
+    followers_count: number;
+    new_followers: number;
+  }) {
+    try {
+      return await (prisma as any).organicMetric.upsert({
+        where: {
+          organic_unique_constraint: {
+            source: data.source,
+            client: data.client,
+            date: data.date,
+          },
+        },
+        update: {
+          followers_count: data.followers_count,
+          new_followers: data.new_followers,
+        },
+        create: data,
+      });
+    } catch (error: any) {
+      logger.error(`❌ Error en MetaRepository.saveOrganicMetrics: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
    * Guarda posts orgánicos de FB e IG
    */
   static async savePosts(posts: any[]) {
@@ -92,6 +123,9 @@ export class MetaRepository {
               reach: validated.reach,
               engagements: validated.engagements,
               engagement_rate: validated.engagement_rate,
+              client: validated.client,
+              platform: validated.platform,
+              source: validated.source
             },
             create: validated,
           });
