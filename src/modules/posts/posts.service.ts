@@ -138,7 +138,7 @@ export class PostsService {
       const response = await this.apiClient.get(`/${mediaId}/insights`, {
         params: {
           access_token: accessToken,
-          metric: 'impressions,reach,engagement'
+          metric: 'impressions,reach,engagement,video_views'
         }
       });
       return response.data.data || [];

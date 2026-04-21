@@ -4,6 +4,10 @@ export class PostsTransformer {
     const reach = insights.find((i: any) => i.name === 'post_impressions_unique')?.values?.[0]?.value || 0;
     const engagedUsers = insights.find((i: any) => i.name === 'post_engaged_users')?.values?.[0]?.value || 0;
     const clicks = insights.find((i: any) => i.name === 'post_clicks')?.values?.[0]?.value || 0;
+    const videoViews = insights.find((i: any) => i.name === 'post_video_views')?.values?.[0]?.value || 0;
+
+    // "Vistas" para Facebook es post_impressions, o video_views si es video
+    const totalViews = post.type === 'video' ? Number(videoViews) : Number(impressions);
 
     return {
       external_id: post.id,
@@ -19,11 +23,11 @@ export class PostsTransformer {
       image_url: post.full_picture || (post.attachments?.data?.[0]?.media?.image?.src) || null,
       permalink: post.permalink_url || null,
       published_at: new Date(post.created_time),
-      impressions: Number(impressions),
-      reach: Number(reach),
-      engagements: Number(engagedUsers),
+      impressions: totalViews, // Mapeado como 'Vistas'
+      reach: Number(reach),      // Mapeado como 'Alcance'
+      engagements: Number(engagedUsers), // Mapeado como 'Engagements'
       clicks: Number(clicks),
-      engagement_rate: impressions > 0 ? (engagedUsers / impressions) * 100 : 0
+      engagement_rate: totalViews > 0 ? (Number(engagedUsers) / totalViews) * 100 : 0 // 'Tasa part.'
     };
   }
 
@@ -31,6 +35,10 @@ export class PostsTransformer {
     const impressions = insights.find((i: any) => i.name === 'impressions')?.values?.[0]?.value || 0;
     const reach = insights.find((i: any) => i.name === 'reach')?.values?.[0]?.value || 0;
     const engagement = insights.find((i: any) => i.name === 'engagement')?.values?.[0]?.value || 0;
+    const videoViews = insights.find((i: any) => i.name === 'video_views')?.values?.[0]?.value || 0;
+
+    // "Vistas" para Instagram es impressions, o video_views si es video/reel
+    const totalViews = (media.media_type === 'VIDEO' || media.media_type === 'REELS') ? Number(videoViews) : Number(impressions);
 
     return {
       external_id: media.id,
@@ -46,11 +54,11 @@ export class PostsTransformer {
       image_url: media.media_url || null,
       permalink: media.permalink || null,
       published_at: new Date(media.timestamp),
-      impressions: Number(impressions),
-      reach: Number(reach),
-      engagements: Number(engagement),
+      impressions: totalViews, // Mapeado como 'Vistas'
+      reach: Number(reach),      // Mapeado como 'Alcance'
+      engagements: Number(engagement),  // Mapeado como 'Engagements'
       clicks: 0,
-      engagement_rate: impressions > 0 ? (engagement / impressions) * 100 : 0
+      engagement_rate: totalViews > 0 ? (Number(engagement) / totalViews) * 100 : 0 // 'Tasa part.'
     };
   }
 }
