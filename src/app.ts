@@ -36,5 +36,21 @@ export const createApp = async (): Promise<Application> => {
   app.get('/metrics/organic', metricsController.getOrganicMetrics);
   app.get('/metrics/posts', metricsController.getPosts);
 
+  // --- SPA ROUTING HANDLER ---
+  // Servir el Dashboard para cualquier ruta que no sea de API
+  const dashboardPath = path.join(__dirname, '../public/dashboard/index.html');
+  
+  app.get(['/', '/ads', '/publicaciones'], (req, res) => {
+    res.sendFile(dashboardPath);
+  });
+
+  // Redirección de seguridad para rutas desconocidas al dashboard
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/metrics') && !req.path.startsWith('/meta') && !req.path.startsWith('/tiktok')) {
+      return res.status(200).sendFile(dashboardPath);
+    }
+    next();
+  });
+
   return app;
 };
