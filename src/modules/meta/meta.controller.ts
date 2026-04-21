@@ -9,39 +9,32 @@ export class MetaController {
     this.metaService = new MetaService();
   }
 
-  public getMetrics = async (req: Request, res: Response): Promise<void> => {
+  /**
+   * Sincronización avanzada desde el Business Manager
+   * GET /meta/sync/business?start=YYYY-MM-DD&end=YYYY-MM-DD
+   */
+  public syncBusiness = async (req: Request, res: Response): Promise<void> => {
     try {
       const { start, end } = req.query;
 
       if (!start || !end) {
-        res.status(400).json({ error: 'Missing start or end date query parameters' });
+        res.status(400).json({ error: 'Faltan parámetros de fecha (start, end)' });
         return;
       }
 
-      // Validar formato YYYY-MM-DD
-      const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-      if (!dateRegex.test(start as string) || !dateRegex.test(end as string)) {
-        res.status(400).json({ error: 'Dates must be in YYYY-MM-DD format' });
-        return;
-      }
-
-      const result = await this.metaService.syncMetrics(start as string, end as string);
-      
+      const result = await this.metaService.syncBusinessData(start as string, end as string);
       res.status(200).json(result);
     } catch (error: any) {
-      let message = 'Internal Server Error';
-      let status = 500;
-
-      try {
-        status = error.response?.status || 500;
-        message = String(error.response?.data?.error?.message || error.message || 'Unknown Error');
-      } catch (e) {
-        message = 'Error parsing failure message';
-      }
+      const status = error.response?.status || 500;
+      const message = error.response?.data?.error?.message || error.message;
       
-      logger.error(`Error in MetaController.getMetrics: ${message}`);
-      
-      res.status(status).send({ error: message }); // Use .send instead of .json to be safer
+      logger.error(`🚨 Fallo en MetaController.syncBusiness: ${message}`);
+      res.status(status).json({ error: message });
     }
   };
+
+  /**
+   * Mantener compatibilidad con el endpoint anterior si es necesario
+   */
+  public getMetrics = this.syncBusiness;
 }

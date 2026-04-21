@@ -25,7 +25,8 @@ export const createApp = async (): Promise<Application> => {
   const postsController = new PostsController();
 
   // Rutas de Sincronización
-  app.get('/meta/sync', metaController.getMetrics);
+  app.get('/meta/sync', metaController.syncBusiness);
+  app.get('/meta/sync/business', metaController.syncBusiness);
   app.get('/tiktok/sync', tiktokController.getMetrics);
   app.get('/posts/sync', postsController.syncPosts);
 

@@ -1,24 +1,27 @@
 import { Prisma } from '@prisma/client';
 
-export class MetricsTransformer {
-  static transform(data: any[]): Prisma.MetricCreateManyInput[] {
+export class MetaTransformer {
+  /**
+   * Transforma insights de anuncios de Meta al formato unificado de FOBO
+   */
+  static transformAds(data: any[], clientName: string): Prisma.MetricCreateManyInput[] {
     return data.map((item) => {
-      // Extraer conversaciones desde actions
       const actions: any[] = item.actions || [];
       const conversationAction = actions.find(
         (a) => a.action_type === 'onsite_conversion.messaging_conversation_started' || 
                a.action_type === 'onsite_conversion.messaging_conversation_started_7d'
       );
       
-      const conversations = conversationAction ? Number(conversationAction.value) : 0;
-      
+      const conversions = conversationAction ? Number(conversationAction.value) : 0;
       const spend = Number(item.spend) || 0;
-      const cost_per_conversation = conversations > 0 ? spend / conversations : 0;
+      const cost_per_conversation = conversions > 0 ? spend / conversions : 0;
 
       return {
         source: 'meta',
         platform: item.publisher_platform || 'all',
-        date: item.date_start, // Using date_start as the unified 'date'
+        client: clientName,
+        type: 'ad',
+        date: item.date_start,
         campaign: item.campaign_name || 'Unknown',
         adset: item.adset_name || '',
         ad: item.ad_name || '',
@@ -29,9 +32,70 @@ export class MetricsTransformer {
         clicks: Number(item.clicks) || 0,
         ctr: Number(item.ctr) || 0,
         spend: spend,
-        conversions: conversations,      // Mapped to unified 'conversions'
-        cost_per_result: cost_per_conversation, // Mapped to unified 'cost_per_result'
+        conversions: conversions,
+        cost_per_result: cost_per_conversation,
       };
     });
+  }
+
+  /**
+   * Normaliza un post de Facebook al formato de la tabla 'posts'
+   */
+  static normalizeFacebookPost(post: any, clientName: string): any {
+    const reactions = post.reactions?.summary?.total_count || 0;
+    const comments = post.comments?.summary?.total_count || 0;
+    const shares = post.shares?.count || 0;
+    const totalEngagement = reactions + comments + shares;
+
+    return {
+      external_id: post.id,
+      source: 'facebook',
+      platform: 'facebook',
+      client: clientName,
+      title: post.message ? post.message.substring(0, 50) + '...' : 'Facebook Post',
+      content: post.message || '',
+      author: clientName,
+      author_image: null,
+      type: 'post',
+      status: 'published',
+      image_url: post.full_picture || null,
+      permalink: post.permalink_url || null,
+      published_at: new Date(post.created_time),
+      impressions: 0, // FB API no da impresiones orgánicas fácilmente sin Page Token
+      reach: 0,
+      engagements: totalEngagement,
+      clicks: 0,
+      engagement_rate: 0
+    };
+  }
+
+  /**
+   * Normaliza un post de Instagram al formato de la tabla 'posts'
+   */
+  static normalizeInstagramPost(media: any, insights: any[], clientName: string): any {
+    const impressions = insights.find((i: any) => i.name === 'impressions')?.values?.[0]?.value || 0;
+    const reach = insights.find((i: any) => i.name === 'reach')?.values?.[0]?.value || 0;
+    const engagement = insights.find((i: any) => i.name === 'engagement')?.values?.[0]?.value || 0;
+
+    return {
+      external_id: media.id,
+      source: 'instagram',
+      platform: 'instagram',
+      client: clientName,
+      title: media.caption ? media.caption.substring(0, 50) + '...' : 'Instagram Post',
+      content: media.caption || '',
+      author: clientName,
+      author_image: null,
+      type: media.media_type?.toLowerCase() === 'video' ? 'reel' : 'post',
+      status: 'published',
+      image_url: media.media_url || null,
+      permalink: media.permalink || null,
+      published_at: new Date(media.timestamp),
+      impressions: Number(impressions),
+      reach: Number(reach),
+      engagements: Number(engagement),
+      clicks: 0,
+      engagement_rate: impressions > 0 ? (Number(engagement) / impressions) * 100 : 0
+    };
   }
 }

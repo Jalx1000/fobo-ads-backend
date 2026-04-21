@@ -1,26 +1,50 @@
-import { Prisma } from '@prisma/client';
 import { prisma } from '../../core/database/prisma.service';
 import { logger } from '../../core/utils/logger';
+import { z } from 'zod';
+
+const postSchema = z.object({
+  external_id: z.string(),
+  source: z.string(),
+  platform: z.string().optional(),
+  client: z.string(),
+  title: z.string().nullable().optional(),
+  content: z.string().nullable().optional(),
+  author: z.string().nullable().optional(),
+  author_image: z.string().nullable().optional(),
+  type: z.string(),
+  status: z.string(),
+  image_url: z.string().nullable().optional(),
+  permalink: z.string().nullable().optional(),
+  published_at: z.date(),
+  impressions: z.number().default(0),
+  reach: z.number().default(0),
+  engagements: z.number().default(0),
+  clicks: z.number().default(0),
+  engagement_rate: z.number().default(0),
+});
 
 export class MetaRepository {
-  static async saveMetrics(metrics: any[]) { // Using any[] to bypass initial linter issues
+  /**
+   * Guarda métricas de anuncios (Publicidad pagada)
+   */
+  static async saveMetrics(metrics: any[]) {
     try {
-      logger.info(`Saving ${metrics.length} metrics to the database...`);
+      logger.info(`💾 Persistiendo ${metrics.length} métricas de anuncios...`);
       
       const operations = metrics.map((metric) =>
-        prisma.metric.upsert({
+        (prisma as any).metric.upsert({
           where: {
             metric_unique_constraint: {
               source: metric.source,
-              platform: metric.platform ?? 'all',
-              client: (metric as any).client,
+              platform: metric.platform,
+              client: metric.client,
               date: metric.date,
-              campaign: metric.campaign,
+              campaign: metric.campaign ?? '',
               adset: metric.adset ?? '',
               ad: metric.ad ?? '',
               ad_id: metric.ad_id ?? '',
             },
-          } as any,
+          },
           update: {
             impressions: metric.impressions,
             reach: metric.reach,
@@ -29,80 +53,56 @@ export class MetaRepository {
             spend: metric.spend,
             conversions: metric.conversions,
             cost_per_result: metric.cost_per_result,
+            image_url: metric.image_url,
           },
-          create: {
-            ...metric,
-            client: (metric as any).client
-          },
+          create: metric,
         })
       );
 
-      const results = await prisma.$transaction(operations);
-      logger.info(`Successfully saved ${results.length} metrics.`);
-      return results;
-    } catch (error: any) {
-      logger.error(`Error saving metrics to the database: ${error.message}`);
-      throw error;
-    }
-  }
-
-  static async saveOrganicMetrics(data: {
-    source: string;
-    client: string;
-    date: string;
-    followers_count: number;
-    new_followers: number;
-  }) {
-    try {
-      return await (prisma as any).organicMetric.upsert({
-        where: {
-          organic_unique_constraint: {
-            source: data.source,
-            client: data.client,
-            date: data.date,
-          },
-        },
-        update: {
-          followers_count: data.followers_count,
-          new_followers: data.new_followers,
-        },
-        create: data,
-      });
-    } catch (error: any) {
-      logger.error(`Error saving organic metrics: ${error.message}`);
-      throw error;
-    }
-  }
-
-  static async savePosts(posts: any[]) {
-    try {
-      const operations = posts.map((post) =>
-        (prisma as any).post.upsert({
-          where: { external_id: post.external_id },
-          update: {
-            title: post.title,
-            content: post.content,
-            author: post.author,
-            author_image: post.author_image,
-            type: post.type,
-            status: post.status,
-            image_url: post.image_url,
-            permalink: post.permalink,
-            published_at: post.published_at,
-            impressions: post.impressions,
-            reach: post.reach,
-            engagements: post.engagements,
-            clicks: post.clicks,
-            engagement_rate: post.engagement_rate,
-            platform: post.platform,
-            client: post.client,
-          },
-          create: post,
-        })
-      );
       return await prisma.$transaction(operations);
     } catch (error: any) {
-      logger.error(`Error saving posts to database: ${error.message}`);
+      logger.error(`❌ Error en MetaRepository.saveMetrics: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Guarda posts orgánicos de FB e IG
+   */
+  static async savePosts(posts: any[]) {
+    try {
+      logger.info(`💾 Persistiendo ${posts.length} posts orgánicos...`);
+      
+      const results = [];
+      for (const post of posts) {
+        try {
+          const validated = postSchema.parse(post);
+          const res = await (prisma as any).post.upsert({
+            where: { external_id: validated.external_id },
+            update: {
+              title: validated.title,
+              content: validated.content,
+              author: validated.author,
+              type: validated.type,
+              status: validated.status,
+              image_url: validated.image_url,
+              permalink: validated.permalink,
+              published_at: validated.published_at,
+              impressions: validated.impressions,
+              reach: validated.reach,
+              engagements: validated.engagements,
+              engagement_rate: validated.engagement_rate,
+            },
+            create: validated,
+          });
+          results.push(res);
+        } catch (e: any) {
+          logger.error(`⚠️ Error validando/guardando post ${post.external_id}: ${e.message}`);
+        }
+      }
+      return results;
+    } catch (error: any) {
+      logger.error(`❌ Error en MetaRepository.savePosts: ${error.message}`);
       throw error;
     }
   }
