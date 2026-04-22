@@ -51,7 +51,9 @@ export class ApiService {
         const res = await fetch(`/tiktok/profile?open_id=${openId}`);
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
-            throw new Error(err.error || `Error ${res.status}`);
+            const e = new Error(err.error || `Error ${res.status}`);
+            e.status = res.status;
+            throw e;
         }
         return res.json();
     }
@@ -59,8 +61,36 @@ export class ApiService {
     static async fetchTiktokVideos(openId, cursor = null) {
         let url = `/tiktok/videos?open_id=${openId}`;
         if (cursor) url += `&cursor=${cursor}`;
-        
+
         const res = await fetch(url);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            const e = new Error(err.error || `Error ${res.status}`);
+            e.status = res.status;
+            throw e;
+        }
+        return res.json();
+    }
+
+    static async revokeTiktokAccount(openId) {
+        const res = await fetch('/tiktok/auth/revoke', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ open_id: openId }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async refreshTiktokAccount(openId) {
+        const res = await fetch('/tiktok/auth/refresh', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ open_id: openId }),
+        });
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
             throw new Error(err.error || `Error ${res.status}`);

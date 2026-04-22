@@ -42,7 +42,7 @@ export class TiktokAuthRepository {
       }),
     };
 
-    return (prisma as any).tiktokAccount.upsert({
+    return prisma.tiktokAccount.upsert({
       where: { open_id: tokens.open_id },
       create: {
         open_id: tokens.open_id,
@@ -55,18 +55,18 @@ export class TiktokAuthRepository {
   }
 
   static async findByOpenId(open_id: string) {
-    return (prisma as any).tiktokAccount.findUnique({ where: { open_id } });
+    return prisma.tiktokAccount.findUnique({ where: { open_id } });
   }
 
   static async deleteByOpenId(open_id: string) {
-    return (prisma as any).tiktokAccount.delete({ where: { open_id } });
+    return prisma.tiktokAccount.delete({ where: { open_id } });
   }
 
   /**
    * Updates only profile statistics (e.g. when syncing metrics).
    */
   static async updateProfileStats(open_id: string, stats: TiktokProfileInfo) {
-    return (prisma as any).tiktokAccount.update({
+    return prisma.tiktokAccount.update({
       where: { open_id },
       data: stats,
     });

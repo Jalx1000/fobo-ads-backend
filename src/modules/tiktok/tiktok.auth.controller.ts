@@ -37,33 +37,28 @@ export class TiktokAuthController {
       const { code, state, error, error_description } = req.query;
 
       if (error) {
-        res.status(400).json({ error, error_description });
+        res.redirect(`/tiktok?error=${encodeURIComponent(String(error))}&error_description=${encodeURIComponent(String(error_description || ''))}`);
         return;
       }
 
       if (!code || typeof code !== 'string') {
-        res.status(400).json({ error: 'Missing authorization code' });
+        res.redirect('/tiktok?error=missing_code');
         return;
       }
 
       const savedState = this.readStateCookie(req);
       if (!savedState || savedState !== state) {
-        res.status(400).json({ error: 'Invalid state parameter' });
+        res.redirect('/tiktok?error=invalid_state');
         return;
       }
 
       const tokens = await this.authService.exchangeCodeForToken(code);
 
       res.setHeader('Set-Cookie', `${STATE_COOKIE}=; Path=/; HttpOnly; Max-Age=0`);
-      res.status(200).json({
-        success: true,
-        open_id: tokens.open_id,
-        scope: tokens.scope,
-        expires_in: tokens.expires_in,
-        refresh_expires_in: tokens.refresh_expires_in,
-      });
+      res.redirect(`/tiktok?connected=${encodeURIComponent(tokens.open_id)}`);
     } catch (error: any) {
-      this.sendOauthError(res, error, 'callback');
+      logger.error(`TikTok callback failed: ${error.response?.data ? JSON.stringify(error.response.data) : error.message}`);
+      res.redirect(`/tiktok?error=exchange_failed`);
     }
   };
 

@@ -1,15 +1,85 @@
 import axios from 'axios';
+import { createAxiosClient } from '../../core/utils/axios';
 import { config } from '../../core/config/env.config';
 import { logger } from '../../core/utils/logger';
 import { TiktokRepository } from './tiktok.repository';
+import { TiktokTransformer } from './tiktok.transformer';
 import { TiktokAuthService } from './tiktok.auth.service';
 
 export class TiktokService {
   private readonly API_BASE = 'https://open.tiktokapis.com/v2';
+  private readonly marketingApi = createAxiosClient('https://business-api.tiktok.com/open_api/v1.3');
   private tiktokAuthService: TiktokAuthService;
 
   constructor() {
     this.tiktokAuthService = new TiktokAuthService();
+  }
+
+  /**
+   * Sincroniza métricas de TikTok Ads (Marketing API) en la tabla unificada `metrics`.
+   * Usa el TIKTOK_ACCESS_TOKEN manual del sistema (distinto al OAuth de Login Kit).
+   */
+  async syncMetrics(startDate: string, endDate: string): Promise<{ success: boolean; message: string; count: number }> {
+    if (!config.TIKTOK_ACCESS_TOKEN || !config.TIKTOK_ADVERTISER_ID) {
+      throw new Error('TIKTOK_ACCESS_TOKEN or TIKTOK_ADVERTISER_ID not configured');
+    }
+
+    logger.info(`Starting TikTok Ads sync from ${startDate} to ${endDate}`);
+    const rawData = await this.fetchInsights(startDate, endDate);
+    logger.info(`Fetched ${rawData.length} rows from TikTok Marketing API`);
+
+    const transformed = TiktokTransformer.transform(rawData);
+    if (transformed.length > 0) {
+      await TiktokRepository.saveMetrics(transformed);
+    } else {
+      logger.info('No TikTok Ads metrics to save.');
+    }
+
+    return { success: true, message: `Processed ${transformed.length} TikTok Ads rows`, count: transformed.length };
+  }
+
+  private async fetchInsights(startDate: string, endDate: string): Promise<any[]> {
+    const url = '/report/integrated/get/';
+    const pageSize = 100;
+    let allData: any[] = [];
+    let page = 1;
+
+    while (true) {
+      const params = {
+        advertiser_id: config.TIKTOK_ADVERTISER_ID,
+        report_type: 'BASIC',
+        data_level: 'AUCTION_AD',
+        dimensions: JSON.stringify(['stat_time_day', 'campaign_id', 'adgroup_id', 'ad_id']),
+        metrics: JSON.stringify([
+          'ad_id', 'campaign_name', 'adgroup_name', 'ad_name',
+          'spend', 'impressions', 'reach', 'clicks',
+          'conversion', 'ctr', 'image_url',
+        ]),
+        start_date: startDate,
+        end_date: endDate,
+        page,
+        page_size: pageSize,
+      };
+
+      logger.debug(`Fetching TikTok Ads insights page ${page}`);
+      const response = await this.marketingApi.get(url, {
+        params,
+        headers: { 'Access-Token': config.TIKTOK_ACCESS_TOKEN },
+      });
+
+      if (response.data?.code !== 0) {
+        throw new Error(`TikTok Marketing API error: ${response.data?.message} (code ${response.data?.code})`);
+      }
+
+      const list = response.data.data?.list || [];
+      allData = allData.concat(list);
+
+      const totalPage = response.data.data?.page_info?.total_page ?? page;
+      if (page >= totalPage) break;
+      page++;
+    }
+
+    return allData;
   }
 
   /**

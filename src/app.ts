@@ -39,6 +39,13 @@ export const createApp = async (): Promise<Application> => {
   app.get('/tiktok/auth', tiktokAuthController.login);
   app.get('/auth/callback', tiktokAuthController.callback);
   app.post('/tiktok/auth/refresh', tiktokAuthController.refresh);
+  app.post('/tiktok/auth/revoke', tiktokAuthController.revoke);
+  app.get('/tiktok/auth/qr', tiktokAuthController.qrStart);
+  app.get('/tiktok/auth/qr/check', tiktokAuthController.qrCheck);
+
+  // TikTok Ads (Marketing API)
+  app.get('/tiktok/sync', tiktokController.getMetrics);
+
   app.get('/posts/sync', postsController.syncPosts);
 
   // Rutas de Métricas para el Dashboard
