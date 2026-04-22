@@ -67,6 +67,56 @@ export class TiktokService {
   }
 
   /**
+   * Obtiene la lista paginada de videos del usuario
+   */
+  async fetchUserVideos(open_id: string, cursor?: string): Promise<any> {
+    try {
+      const accessToken = await this.tiktokAuthService.getValidAccessToken(open_id);
+      
+      const fields = [
+        'id',
+        'create_time',
+        'title',
+        'cover_image_url',
+        'share_url',
+        'video_description',
+        'duration',
+        'height',
+        'width',
+        'embed_html',
+        'embed_link',
+        'like_count',
+        'comment_count',
+        'share_count',
+        'view_count'
+      ].join(',');
+
+      const response = await axios.post(`${this.API_BASE}/video/list/`, 
+        {
+          max_count: 20,
+          cursor: cursor || undefined
+        },
+        {
+          params: { fields },
+          headers: {
+            'Authorization': `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          }
+        }
+      );
+
+      if (!response.data || !response.data.data) {
+        throw new Error('Respuesta de lista de videos inválida de TikTok');
+      }
+
+      return response.data.data;
+    } catch (error: any) {
+      logger.error(`Error en fetchUserVideos para ${open_id}: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
    * Obtiene todos los clientes de TikTok configurados
    */
   async getTiktokAccounts() {

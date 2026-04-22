@@ -41,4 +41,24 @@ export class TiktokController {
       res.status(500).json({ error: error.message });
     }
   };
+
+  /**
+   * Obtiene la lista de videos de una cuenta específica
+   */
+  public getVideos = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { open_id, cursor } = req.query;
+
+      if (!open_id) {
+        res.status(400).json({ error: 'Falta parámetro open_id' });
+        return;
+      }
+
+      const videos = await this.tiktokService.fetchUserVideos(open_id as string, cursor as string);
+      res.status(200).json(videos);
+    } catch (error: any) {
+      logger.error(`Error en TiktokController.getVideos: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
+  };
 }

@@ -19,7 +19,7 @@ export const TiktokView = {
             </div>
 
             <!-- Profile Info Section -->
-            <div id="tiktokProfileContent" class="hidden animate-fade-in">
+            <div id="tiktokProfileContent" class="hidden animate-fade-in space-y-8">
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
                     <!-- User Card -->
                     <div class="card bg-white p-8 rounded-xl shadow-sm border border-gray-100 flex flex-col items-center text-center">
@@ -69,6 +69,24 @@ export const TiktokView = {
                         </div>
                     </div>
                 </div>
+
+                <!-- Videos Section -->
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xl font-black text-gray-800">Últimos Videos</h3>
+                        <div class="text-xs font-bold text-gray-400 uppercase tracking-widest" id="tkVideoCountLabel">0 videos cargados</div>
+                    </div>
+                    
+                    <div id="tkVideosGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                        <!-- Videos will be injected here -->
+                    </div>
+
+                    <div id="tkLoadMoreContainer" class="hidden flex justify-center pt-8">
+                        <button id="tkLoadMoreBtn" class="bg-white border-2 border-gray-100 text-gray-600 px-8 py-3 rounded-xl font-bold hover:bg-gray-50 transition shadow-sm">
+                            Cargar más videos
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <!-- Empty State -->
@@ -92,6 +110,12 @@ export const TiktokView = {
         const emptyState = document.getElementById('tiktokEmptyState');
         const loadingState = document.getElementById('tiktokLoadingState');
         const content = document.getElementById('tiktokProfileContent');
+        const videosGrid = document.getElementById('tkVideosGrid');
+        const loadMoreBtn = document.getElementById('tkLoadMoreBtn');
+        const loadMoreContainer = document.getElementById('tkLoadMoreContainer');
+        
+        let currentCursor = null;
+        let currentOpenId = null;
 
         const loadAccounts = async () => {
             try {
@@ -102,10 +126,9 @@ export const TiktokView = {
                 }
 
                 selector.innerHTML = accounts.map(acc => 
-                    `<option value="${acc.open_id}">${acc.name} (@${acc.display_name || acc.open_id})</option>`
+                    `<option value="${acc.open_id}">${acc.display_name || acc.open_id}</option>`
                 ).join('');
                 
-                // Cargar la primera cuenta automáticamente
                 if (accounts[0]) {
                     loadProfile(accounts[0].open_id);
                 }
@@ -117,6 +140,9 @@ export const TiktokView = {
 
         const loadProfile = async (openId) => {
             if (!openId) return;
+            currentOpenId = openId;
+            currentCursor = null;
+            videosGrid.innerHTML = '';
 
             emptyState.classList.add('hidden');
             content.classList.add('hidden');
@@ -139,15 +165,85 @@ export const TiktokView = {
                 if (p.is_verified) verifiedTag.classList.remove('hidden');
                 else verifiedTag.classList.add('hidden');
 
+                await loadVideos(openId);
+
                 loadingState.classList.add('hidden');
                 content.classList.remove('hidden');
             } catch (err) {
                 console.error('Error loading tiktok profile:', err);
                 emptyState.classList.remove('hidden');
                 loadingState.classList.add('hidden');
-                alert('Error al obtener datos de TikTok: ' + err.message);
             }
         };
+
+        const loadVideos = async (openId, cursor = null) => {
+            try {
+                const data = await ApiService.fetchTiktokVideos(openId, cursor);
+                const videos = data.videos || [];
+                
+                if (videos.length > 0) {
+                    renderVideos(videos);
+                }
+
+                currentCursor = data.cursor;
+                if (data.has_more) {
+                    loadMoreContainer.classList.remove('hidden');
+                } else {
+                    loadMoreContainer.classList.add('hidden');
+                }
+
+                document.getElementById('tkVideoCountLabel').innerText = `${videosGrid.children.length} videos cargados`;
+            } catch (err) {
+                console.error('Error loading tiktok videos:', err);
+            }
+        };
+
+        const renderVideos = (videos) => {
+            videos.forEach(v => {
+                const date = new Date(v.create_time * 1000).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+                const duration = Math.round(v.duration) + 's';
+                
+                const videoCard = document.createElement('div');
+                videoCard.className = 'card bg-white overflow-hidden rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow flex flex-col';
+                videoCard.innerHTML = `
+                    <div class="relative aspect-[9/16] bg-black">
+                        <img src="${v.cover_image_url}" class="w-full h-full object-cover opacity-90" alt="Video cover">
+                        <div class="absolute bottom-3 left-3 right-3 flex justify-between items-center">
+                            <span class="bg-black/60 text-white text-[10px] px-2 py-1 rounded backdrop-blur-md font-bold">${duration}</span>
+                            <span class="bg-blue-600/80 text-white text-[10px] px-2 py-1 rounded backdrop-blur-md font-bold">${v.view_count.toLocaleString()} views</span>
+                        </div>
+                        <a href="${v.share_url}" target="_blank" class="absolute inset-0 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity bg-black/20">
+                            <i class="fas fa-play text-white text-3xl"></i>
+                        </a>
+                    </div>
+                    <div class="p-4 space-y-3 flex-1 flex flex-col">
+                        <div class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">${date}</div>
+                        <p class="text-xs text-gray-700 line-clamp-3 font-medium flex-1">${v.video_description || 'Sin descripción'}</p>
+                        <div class="grid grid-cols-3 gap-2 pt-3 border-t border-gray-50">
+                            <div class="text-center">
+                                <div class="text-[9px] text-gray-400 font-bold uppercase"><i class="far fa-heart"></i></div>
+                                <div class="text-xs font-black text-gray-800">${v.like_count.toLocaleString()}</div>
+                            </div>
+                            <div class="text-center">
+                                <div class="text-[9px] text-gray-400 font-bold uppercase"><i class="far fa-comment"></i></div>
+                                <div class="text-xs font-black text-gray-800">${v.comment_count.toLocaleString()}</div>
+                            </div>
+                            <div class="text-center">
+                                <div class="text-[9px] text-gray-400 font-bold uppercase"><i class="fas fa-share"></i></div>
+                                <div class="text-xs font-black text-gray-800">${v.share_count.toLocaleString()}</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                videosGrid.appendChild(videoCard);
+            });
+        };
+
+        loadMoreBtn.addEventListener('click', () => {
+            if (currentOpenId && currentCursor) {
+                loadVideos(currentOpenId, currentCursor);
+            }
+        });
 
         selector.addEventListener('change', (e) => loadProfile(e.target.value));
         

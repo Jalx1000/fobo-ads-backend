@@ -55,4 +55,16 @@ export class ApiService {
         }
         return res.json();
     }
+
+    static async fetchTiktokVideos(openId, cursor = null) {
+        let url = `/tiktok/videos?open_id=${openId}`;
+        if (cursor) url += `&cursor=${cursor}`;
+        
+        const res = await fetch(url);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
 }
