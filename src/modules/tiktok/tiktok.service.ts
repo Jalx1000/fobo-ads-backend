@@ -1,100 +1,77 @@
-import { createAxiosClient } from '../../core/utils/axios';
+import axios from 'axios';
 import { config } from '../../core/config/env.config';
 import { logger } from '../../core/utils/logger';
-import { TiktokTransformer } from './tiktok.transformer';
 import { TiktokRepository } from './tiktok.repository';
+import { TiktokAuthService } from './tiktok.auth.service';
 
 export class TiktokService {
-  private apiClient;
+  private readonly API_BASE = 'https://open.tiktokapis.com/v2';
+  private tiktokAuthService: TiktokAuthService;
 
   constructor() {
-    this.apiClient = createAxiosClient('https://business-api.tiktok.com/open_api/v1.3');
+    this.tiktokAuthService = new TiktokAuthService();
   }
 
-  async syncMetrics(startDate: string, endDate: string): Promise<any> {
+  /**
+   * Obtiene la información detallada del perfil del usuario logueado
+   */
+  async fetchUserProfile(open_id: string): Promise<any> {
     try {
-      logger.info(`Starting TikTok metrics sync from ${startDate} to ${endDate}`);
+      const accessToken = await this.tiktokAuthService.getValidAccessToken(open_id);
       
-      const rawData = await this.fetchInsights(startDate, endDate);
-      logger.info(`Fetched ${rawData.length} records from TikTok API`);
+      // Campos solicitados según documentación TikTok v2
+      const fields = [
+        'open_id',
+        'union_id',
+        'avatar_url',
+        'avatar_url_100',
+        'avatar_large_url',
+        'display_name',
+        'bio_description',
+        'profile_deep_link',
+        'is_verified',
+        'follower_count',
+        'following_count',
+        'likes_count',
+        'video_count'
+      ].join(',');
 
-      const transformedData = TiktokTransformer.transform(rawData);
-      
-      if (transformedData.length > 0) {
-        await TiktokRepository.saveMetrics(transformedData);
-      } else {
-        logger.info('No TikTok metrics found to save.');
+      const response = await axios.get(`${this.API_BASE}/user/info/`, {
+        params: { fields },
+        headers: {
+          'Authorization': `Bearer ${accessToken}`
+        }
+      });
+
+      if (!response.data || !response.data.data || !response.data.data.user) {
+        throw new Error('Respuesta de usuario inválida de TikTok');
       }
 
-      return {
-        success: true,
-        message: `Processed ${transformedData.length} TikTok records`,
-        count: transformedData.length,
-      };
+      const userData = response.data.data.user;
+      
+      // Opcionalmente actualizamos las estadísticas en nuestra base de datos local
+      await TiktokRepository.updateProfileStats(open_id, {
+        display_name: userData.display_name,
+        avatar_url: userData.avatar_url,
+        follower_count: userData.follower_count,
+        following_count: userData.following_count,
+        likes_count: userData.likes_count,
+        video_count: userData.video_count
+      });
+
+      return userData;
     } catch (error: any) {
-      const message = error.response?.data?.message || error.message;
-      logger.error(`Error syncing TikTok metrics: ${message}`);
+      logger.error(`Error en fetchUserProfile para ${open_id}: ${error.message}`);
       throw error;
     }
   }
 
-  private async fetchInsights(startDate: string, endDate: string): Promise<any[]> {
-    let allData: any[] = [];
-    let page = 1;
-    const pageSize = 100;
-
-    const url = '/report/integrated/get/';
-
-    while (true) {
-      const params = {
-        advertiser_id: config.TIKTOK_ADVERTISER_ID,
-        report_type: 'BASIC',
-        data_level: 'AUCTION_AD',
-        dimensions: JSON.stringify(['stat_time_day', 'campaign_id', 'adgroup_id', 'ad_id']),
-        metrics: JSON.stringify([
-          'ad_id',
-          'campaign_name',
-          'adgroup_name',
-          'ad_name',
-          'spend',
-          'impressions',
-          'reach',
-          'clicks',
-          'conversion',
-          'ctr',
-          'image_url'
-        ]),
-        start_date: startDate,
-        end_date: endDate,
-        page: page,
-        page_size: pageSize,
-      };
-
-      logger.debug(`Fetching TikTok insights page ${page}`);
-      const response = await this.apiClient.get(url, { 
-        params,
-        headers: {
-          'Access-Token': config.TIKTOK_ACCESS_TOKEN,
-        }
-      });
-
-      if (response.data && response.data.code === 0 && response.data.data && response.data.data.list) {
-        const list = response.data.data.list;
-        allData = allData.concat(list);
-        
-        const totalPage = response.data.data.page_info.total_page;
-        if (page >= totalPage) {
-          break;
-        }
-        page++;
-      } else {
-        if (response.data && response.data.code !== 0) {
-          throw new Error(`TikTok API Error: ${response.data.message} (Code: ${response.data.code})`);
-        }
-        break;
-      }
-    }
-
-    return allData;
+  /**
+   * Obtiene todos los clientes de TikTok configurados
+   */
+  async getTiktokAccounts() {
+    return await TiktokRepository.getAllClients();
   }
+
+  // ... (otros métodos existentes de syncMetrics si fueran necesarios en el futuro)
 }

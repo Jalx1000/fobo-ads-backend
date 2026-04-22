@@ -29,7 +29,10 @@ export const createApp = async (): Promise<Application> => {
   // Rutas de Sincronización
   app.get('/meta/sync', metaController.syncBusiness);
   app.get('/meta/sync/business', metaController.syncBusiness);
-  app.get('/tiktok/sync', tiktokController.getMetrics);
+
+  // TikTok API (Información de cuenta y métricas)
+  app.get('/tiktok/accounts', tiktokController.getAccounts);
+  app.get('/tiktok/profile',  tiktokController.getProfile);
 
   // TikTok Login Kit (OAuth)
   app.get('/tiktok/auth', tiktokAuthController.login);
@@ -48,7 +51,7 @@ export const createApp = async (): Promise<Application> => {
   // Servir el Dashboard para cualquier ruta que no sea de API
   const dashboardPath = path.join(__dirname, '../public/dashboard/index.html');
   
-  app.get(['/', '/ads', '/publicaciones'], (req, res) => {
+  app.get(['/', '/ads', '/publicaciones', '/tiktok'], (req, res) => {
     res.sendFile(dashboardPath);
   });
 
