@@ -3,6 +3,7 @@ import path from 'path';
 import cors from 'cors';
 import { MetaController } from './modules/meta/meta.controller';
 import { TiktokController } from './modules/tiktok/tiktok.controller';
+import { TiktokAuthController } from './modules/tiktok/tiktok.auth.controller';
 import { MetricsController } from './modules/metrics/metrics.controller';
 import { PostsController } from './modules/posts/posts.controller';
 import { connectDB } from './core/database/prisma.service';
@@ -21,6 +22,7 @@ export const createApp = async (): Promise<Application> => {
   // Inicializar Controladores
   const metaController = new MetaController();
   const tiktokController = new TiktokController();
+  const tiktokAuthController = new TiktokAuthController();
   const metricsController = new MetricsController();
   const postsController = new PostsController();
 
@@ -28,6 +30,11 @@ export const createApp = async (): Promise<Application> => {
   app.get('/meta/sync', metaController.syncBusiness);
   app.get('/meta/sync/business', metaController.syncBusiness);
   app.get('/tiktok/sync', tiktokController.getMetrics);
+
+  // TikTok Login Kit (OAuth)
+  app.get('/tiktok/auth', tiktokAuthController.login);
+  app.get('/auth/callback', tiktokAuthController.callback);
+  app.post('/tiktok/auth/refresh', tiktokAuthController.refresh);
   app.get('/posts/sync', postsController.syncPosts);
 
   // Rutas de Métricas para el Dashboard
@@ -47,7 +54,7 @@ export const createApp = async (): Promise<Application> => {
 
   // Redirección de seguridad para rutas desconocidas al dashboard
   app.use((req, res, next) => {
-    if (!req.path.startsWith('/metrics') && !req.path.startsWith('/meta') && !req.path.startsWith('/tiktok')) {
+    if (!req.path.startsWith('/metrics') && !req.path.startsWith('/meta') && !req.path.startsWith('/tiktok') && !req.path.startsWith('/auth')) {
       return res.status(200).sendFile(dashboardPath);
     }
     next();

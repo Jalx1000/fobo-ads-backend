@@ -93,7 +93,7 @@ export class MetricsRepository {
     try {
       const { client, source, startDate, endDate } = filters;
 
-      return await (prisma as any).organicMetric.findMany({
+      return await prisma.organicMetric.findMany({
         where: {
           client: client,
           source: source,
@@ -137,7 +137,7 @@ export class MetricsRepository {
 
       logger.debug('Fetching posts with filters:', where);
 
-      return await (prisma as any).post.findMany({
+      return await prisma.post.findMany({
         where,
         orderBy: {
           published_at: 'desc',
@@ -155,7 +155,7 @@ export class MetricsRepository {
         select: { client: true },
         distinct: ['client'],
       });
-      const postsClients = await (prisma as any).post.findMany({
+      const postsClients = await prisma.post.findMany({
         select: { client: true },
         distinct: ['client'],
       });

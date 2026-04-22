@@ -22,6 +22,12 @@ export class MetaController {
         return;
       }
 
+      // Validar que start no sea mayor que end
+      if (new Date(start as string) > new Date(end as string)) {
+        res.status(400).json({ error: 'La fecha de inicio (start) no puede ser posterior a la fecha de fin (end)' });
+        return;
+      }
+
       const result = await this.metaService.syncBusinessData(start as string, end as string);
       res.status(200).json(result);
     } catch (error: any) {

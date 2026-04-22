@@ -38,7 +38,7 @@ export class MetaRepository {
       for (let i = 0; i < metrics.length; i += BATCH_SIZE) {
         const batch = metrics.slice(i, i + BATCH_SIZE);
         const operations = batch.map((metric) =>
-          (prisma as any).metric.upsert({
+          prisma.metric.upsert({
             where: {
               metric_unique_constraint: {
                 source: metric.source,
@@ -88,7 +88,7 @@ export class MetaRepository {
     new_followers: number;
   }) {
     try {
-      return await (prisma as any).organicMetric.upsert({
+      return await prisma.organicMetric.upsert({
         where: {
           organic_unique_constraint: {
             source: data.source,
@@ -123,7 +123,7 @@ export class MetaRepository {
         const batch = posts.slice(i, i + BATCH_SIZE);
         const operations = batch.map((post) => {
           const validated = postSchema.parse(post);
-          return (prisma as any).post.upsert({
+          return prisma.post.upsert({
             where: { external_id: validated.external_id },
             update: {
               title: validated.title,

@@ -47,6 +47,26 @@ model OrganicMetric {
   @@map("organic_metrics")
 }
 
+model TiktokAccount {
+  open_id            String   @id
+  display_name       String?  // From user.info.basic
+  avatar_url         String?  @db.Text
+  follower_count     Int      @default(0) // From user.info.stats
+  following_count    Int      @default(0)
+  likes_count        Int      @default(0)
+  video_count        Int      @default(0)
+  access_token       String   @db.Text
+  refresh_token      String   @db.Text
+  scope              String
+  token_type         String   @default("Bearer")
+  expires_at         DateTime
+  refresh_expires_at DateTime
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt      @map("updated_at")
+
+  @@map("tiktok_accounts")
+}
+
 model Post {
   id              String   @id @default(uuid())
   external_id     String   @unique // ID en Meta/TikTok
