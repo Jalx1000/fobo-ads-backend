@@ -52,8 +52,10 @@ export class TiktokService {
         dimensions: JSON.stringify(['stat_time_day', 'campaign_id', 'adgroup_id', 'ad_id']),
         metrics: JSON.stringify([
           'ad_id', 'campaign_name', 'adgroup_name', 'ad_name',
+          'objective_type',
           'spend', 'impressions', 'reach', 'clicks',
-          'conversion', 'ctr', 'image_url',
+          'conversion', 'ctr', 'cpm', 'image_url',
+          'likes', 'comments', 'shares', 'follows', 'profile_visits',
         ]),
         start_date: startDate,
         end_date: endDate,
@@ -129,6 +131,18 @@ export class TiktokService {
         video_count: userData.video_count
       });
 
+      // Snapshot diario idempotente (útil para bloque histórico)
+      try {
+        await TiktokRepository.upsertDailySnapshot(open_id, {
+          follower_count: userData.follower_count ?? 0,
+          following_count: userData.following_count ?? 0,
+          likes_count: userData.likes_count ?? 0,
+          video_count: userData.video_count ?? 0,
+        });
+      } catch (e: any) {
+        logger.warn(`No se pudo guardar snapshot diario para ${open_id}: ${e.message}`);
+      }
+
       return userData;
     } catch (error: any) {
       logger.error(`Error en fetchUserProfile para ${open_id}: ${error.message}`);
@@ -191,6 +205,43 @@ export class TiktokService {
    */
   async getTiktokAccounts() {
     return await TiktokRepository.getAllClients();
+  }
+
+  /**
+   * Top N anuncios por objetivo: REACH ordena por impressions, ENGAGEMENT por engagements.
+   */
+  async getTopAds(params: { objective: 'REACH' | 'ENGAGEMENT'; start: string; end: string; client?: string; limit?: number }) {
+    const limit = Math.min(Math.max(params.limit ?? 10, 1), 100);
+    return TiktokRepository.getTopAds({ ...params, limit });
+  }
+
+  /**
+   * Historia de seguidores / likes / videos del perfil, por día o por mes.
+   */
+  async getProfileHistory(params: { open_id: string; from: string; to: string; granularity: 'day' | 'month' }) {
+    return TiktokRepository.getSnapshotHistory(params);
+  }
+
+  /**
+   * Recorre todas las cuentas TikTok vinculadas y refresca su perfil (lo que genera el snapshot diario).
+   * Ideal para ejecutar una vez al día vía cron externo (POST /tiktok/cron/daily).
+   */
+  async runDailyProfileSync(): Promise<{ total: number; succeeded: number; failed: number; errors: Array<{ open_id: string; error: string }> }> {
+    const accounts = await TiktokRepository.getAllClients();
+    const errors: Array<{ open_id: string; error: string }> = [];
+    let succeeded = 0;
+
+    for (const acc of accounts) {
+      try {
+        await this.fetchUserProfile(acc.open_id);
+        succeeded++;
+      } catch (e: any) {
+        errors.push({ open_id: acc.open_id, error: e.message || 'unknown' });
+        logger.warn(`Daily cron: fallo en ${acc.open_id}: ${e.message}`);
+      }
+    }
+
+    return { total: accounts.length, succeeded, failed: errors.length, errors };
   }
 
   // ... (otros métodos existentes de syncMetrics si fueran necesarios en el futuro)

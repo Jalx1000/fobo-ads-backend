@@ -249,7 +249,11 @@ export const TiktokView = {
             videos.forEach(v => {
                 const date = new Date(v.create_time * 1000).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
                 const duration = Math.round(v.duration) + 's';
-                
+                const likes = v.like_count || 0;
+                const comments = v.comment_count || 0;
+                const shares = v.share_count || 0;
+                const totalInteractions = likes + comments + shares;
+
                 const videoCard = document.createElement('div');
                 videoCard.className = 'card bg-white overflow-hidden rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow flex flex-col';
                 videoCard.innerHTML = `
@@ -257,7 +261,7 @@ export const TiktokView = {
                         <img src="${v.cover_image_url}" class="w-full h-full object-cover opacity-90" alt="Video cover">
                         <div class="absolute bottom-3 left-3 right-3 flex justify-between items-center">
                             <span class="bg-black/60 text-white text-[10px] px-2 py-1 rounded backdrop-blur-md font-bold">${duration}</span>
-                            <span class="bg-blue-600/80 text-white text-[10px] px-2 py-1 rounded backdrop-blur-md font-bold">${v.view_count.toLocaleString()} views</span>
+                            <span class="bg-blue-600/80 text-white text-[10px] px-2 py-1 rounded backdrop-blur-md font-bold">${(v.view_count || 0).toLocaleString()} views</span>
                         </div>
                         <a href="${v.share_url}" target="_blank" class="absolute inset-0 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity bg-black/20">
                             <i class="fas fa-play text-white text-3xl"></i>
@@ -266,18 +270,22 @@ export const TiktokView = {
                     <div class="p-4 space-y-3 flex-1 flex flex-col">
                         <div class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">${date}</div>
                         <p class="text-xs text-gray-700 line-clamp-3 font-medium flex-1">${v.video_description || 'Sin descripción'}</p>
+                        <div class="flex items-center justify-between bg-blue-50 rounded-lg px-3 py-2">
+                            <div class="text-[9px] uppercase font-bold text-blue-400 tracking-wider">Interacciones</div>
+                            <div class="text-sm font-black text-blue-700">${totalInteractions.toLocaleString()}</div>
+                        </div>
                         <div class="grid grid-cols-3 gap-2 pt-3 border-t border-gray-50">
                             <div class="text-center">
                                 <div class="text-[9px] text-gray-400 font-bold uppercase"><i class="far fa-heart"></i></div>
-                                <div class="text-xs font-black text-gray-800">${v.like_count.toLocaleString()}</div>
+                                <div class="text-xs font-black text-gray-800">${likes.toLocaleString()}</div>
                             </div>
                             <div class="text-center">
                                 <div class="text-[9px] text-gray-400 font-bold uppercase"><i class="far fa-comment"></i></div>
-                                <div class="text-xs font-black text-gray-800">${v.comment_count.toLocaleString()}</div>
+                                <div class="text-xs font-black text-gray-800">${comments.toLocaleString()}</div>
                             </div>
                             <div class="text-center">
                                 <div class="text-[9px] text-gray-400 font-bold uppercase"><i class="fas fa-share"></i></div>
-                                <div class="text-xs font-black text-gray-800">${v.share_count.toLocaleString()}</div>
+                                <div class="text-xs font-black text-gray-800">${shares.toLocaleString()}</div>
                             </div>
                         </div>
                     </div>

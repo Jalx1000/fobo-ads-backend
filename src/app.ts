@@ -33,6 +33,7 @@ export const createApp = async (): Promise<Application> => {
   // TikTok API (Información de cuenta y métricas)
   app.get('/tiktok/accounts', tiktokController.getAccounts);
   app.get('/tiktok/profile',  tiktokController.getProfile);
+  app.get('/tiktok/profile/history', tiktokController.getProfileHistory);
   app.get('/tiktok/videos',   tiktokController.getVideos);
 
   // TikTok Login Kit (OAuth)
@@ -45,6 +46,10 @@ export const createApp = async (): Promise<Application> => {
 
   // TikTok Ads (Marketing API)
   app.get('/tiktok/sync', tiktokController.getMetrics);
+  app.get('/tiktok/ads/top', tiktokController.getTopAds);
+
+  // TikTok Cron (sync diaria de perfiles vinculados)
+  app.post('/tiktok/cron/daily', tiktokController.runDailyCron);
 
   app.get('/posts/sync', postsController.syncPosts);
 

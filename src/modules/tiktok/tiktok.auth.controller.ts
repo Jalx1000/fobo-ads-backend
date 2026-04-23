@@ -5,6 +5,7 @@ import { TiktokAuthRepository } from './tiktok.auth.repository';
 import { logger } from '../../core/utils/logger';
 
 const STATE_COOKIE = 'tiktok_oauth_state';
+const CLIENT_COOKIE = 'tiktok_oauth_client';
 const TICKET_COOKIE = 'tiktok_qr_ticket';
 const COOKIE_MAX_AGE_S = 10 * 60;
 
@@ -17,14 +18,21 @@ export class TiktokAuthController {
 
   // --- Web OAuth flow ---
 
-  public login = async (_req: Request, res: Response): Promise<void> => {
+  public login = async (req: Request, res: Response): Promise<void> => {
     try {
       const state = crypto.randomBytes(16).toString('hex');
+      const client = typeof req.query.client === 'string' ? req.query.client : '';
       const url = this.authService.buildAuthorizeUrl(state);
-      res.setHeader(
-        'Set-Cookie',
+
+      const cookies = [
         `${STATE_COOKIE}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE_S}`,
-      );
+      ];
+      if (client) {
+        cookies.push(
+          `${CLIENT_COOKIE}=${encodeURIComponent(client)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE_S}`,
+        );
+      }
+      res.setHeader('Set-Cookie', cookies);
       res.redirect(url);
     } catch (error: any) {
       logger.error(`TikTok login start failed: ${error.message}`);
@@ -52,9 +60,15 @@ export class TiktokAuthController {
         return;
       }
 
-      const tokens = await this.authService.exchangeCodeForToken(code);
+      const rawClient = this.readCookie(req, CLIENT_COOKIE);
+      const client = rawClient ? decodeURIComponent(rawClient) : undefined;
 
-      res.setHeader('Set-Cookie', `${STATE_COOKIE}=; Path=/; HttpOnly; Max-Age=0`);
+      const tokens = await this.authService.exchangeCodeForToken(code, client);
+
+      res.setHeader('Set-Cookie', [
+        `${STATE_COOKIE}=; Path=/; HttpOnly; Max-Age=0`,
+        `${CLIENT_COOKIE}=; Path=/; HttpOnly; Max-Age=0`,
+      ]);
       res.redirect(`/tiktok?connected=${encodeURIComponent(tokens.open_id)}`);
     } catch (error: any) {
       logger.error(`TikTok callback failed: ${error.response?.data ? JSON.stringify(error.response.data) : error.message}`);

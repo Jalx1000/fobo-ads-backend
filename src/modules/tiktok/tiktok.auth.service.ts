@@ -62,7 +62,7 @@ export class TiktokAuthService {
     return `${AUTHORIZE_URL}?${params.toString()}`;
   }
 
-  async exchangeCodeForToken(code: string): Promise<TiktokTokenResponse> {
+  async exchangeCodeForToken(code: string, client?: string): Promise<TiktokTokenResponse> {
     this.assertCredentials();
     const body = new URLSearchParams({
       client_key: config.TIKTOK_CLIENT_KEY as string,
@@ -93,8 +93,8 @@ export class TiktokAuthService {
       logger.warn(`Could not fetch TikTok profile for open_id=${tokens.open_id}: ${e.message}`);
     }
 
-    await TiktokAuthRepository.saveAccount(tokens, profile);
-    logger.info(`TikTok account stored for open_id=${tokens.open_id}`);
+    await TiktokAuthRepository.saveAccount(tokens, profile, client);
+    logger.info(`TikTok account stored for open_id=${tokens.open_id}${client ? ` (client=${client})` : ''}`);
     return tokens;
   }
 

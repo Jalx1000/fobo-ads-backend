@@ -18,6 +18,7 @@ model Metric {
   adset           String?  // Opcional para posts
   ad              String?  // Nombre del anuncio o título del post
   ad_id           String?  // ID único en la plataforma (ad_id o post_id)
+  objective       String?  // e.g., 'REACH', 'TRAFFIC', 'ENGAGEMENT', 'VIDEO_VIEWS' (TikTok Ads)
   content         String?  @db.Text // Texto del post
   image_url       String?  @db.Text // URL de la imagen principal
   permalink       String?  @db.Text // Enlace a la publicación
@@ -25,8 +26,10 @@ model Metric {
   reach           Int      @default(0)
   clicks          Int      @default(0)
   ctr             Float    @default(0)
+  cpm             Float    @default(0)
   spend           Float    @default(0)
   conversions     Int      @default(0)
+  engagements     Int      @default(0) // likes + comments + shares + follows + profile_visits (TikTok)
   cost_per_result Float    @default(0)
   createdAt       DateTime @default(now()) @map("created_at")
 
@@ -49,8 +52,10 @@ model OrganicMetric {
 
 model TiktokAccount {
   open_id            String   @id
+  client             String?  // Cliente asociado (multi-tenant). Nullable para cuentas ya vinculadas antes del campo.
   display_name       String?  // From user.info.basic
   avatar_url         String?  @db.Text
+  bio_description    String?  @db.Text
   follower_count     Int      @default(0) // From user.info.stats
   following_count    Int      @default(0)
   likes_count        Int      @default(0)
@@ -64,7 +69,27 @@ model TiktokAccount {
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt      @map("updated_at")
 
+  snapshots          TiktokDailySnapshot[]
+
+  @@index([client])
   @@map("tiktok_accounts")
+}
+
+model TiktokDailySnapshot {
+  id              String   @id @default(uuid())
+  open_id         String
+  date            String   // 'YYYY-MM-DD' — día UTC del snapshot
+  follower_count  Int      @default(0)
+  following_count Int      @default(0)
+  likes_count     Int      @default(0)
+  video_count     Int      @default(0)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  account         TiktokAccount @relation(fields: [open_id], references: [open_id], onDelete: Cascade)
+
+  @@unique([open_id, date], name: "tiktok_snapshot_unique")
+  @@index([open_id, date])
+  @@map("tiktok_daily_snapshots")
 }
 
 model Post {
