@@ -149,6 +149,112 @@ export class MetricsRepository {
     }
   }
 
+  static async getReport(params: {
+    pageNames: string[];
+    start: string;
+    end: string;
+    platform?: string;
+  }) {
+    const { pageNames, start, end, platform } = params;
+    if (!pageNames.length) return null;
+
+    const metricWhere: any = {
+      client: { in: pageNames },
+      type: 'ad',
+      date: { gte: start, lte: end },
+    };
+    if (platform && platform !== 'all') metricWhere.platform = platform;
+
+    const postWhere: any = {
+      client: { in: pageNames },
+      published_at: { gte: new Date(start + 'T00:00:00Z'), lte: new Date(end + 'T23:59:59Z') },
+    };
+    if (platform && platform !== 'all') postWhere.source = platform;
+
+    const organicWhere: any = {
+      client: { in: pageNames },
+      date: { gte: start, lte: end },
+    };
+    if (platform && platform !== 'all') organicWhere.source = platform;
+
+    const [agg, byPlatformRaw, organic, topByReach, topByEngagement, postCount] = await Promise.all([
+      prisma.metric.aggregate({
+        where: metricWhere,
+        _sum: { spend: true, reach: true, impressions: true, clicks: true, conversions: true, engagements: true, cpm: true },
+        _count: true,
+      }),
+      prisma.metric.groupBy({
+        by: ['platform'],
+        where: metricWhere,
+        _sum: { spend: true, reach: true, impressions: true, clicks: true, conversions: true, engagements: true },
+      }),
+      prisma.organicMetric.findMany({ where: organicWhere, orderBy: { date: 'desc' } }),
+      prisma.post.findMany({ where: postWhere, orderBy: { reach: 'desc' }, take: 3 }),
+      prisma.post.findMany({ where: postWhere, orderBy: { engagements: 'desc' }, take: 3 }),
+      prisma.post.count({ where: postWhere }),
+    ]);
+
+    const spend       = agg._sum.spend       ?? 0;
+    const reach       = agg._sum.reach       ?? 0;
+    const impressions = agg._sum.impressions  ?? 0;
+    const clicks      = agg._sum.clicks       ?? 0;
+    const conversions = agg._sum.conversions  ?? 0;
+    const engagements = agg._sum.engagements  ?? 0;
+    const recordCount = agg._count;
+
+    const byPlatform = byPlatformRaw.map(p => {
+      const pSpend = p._sum.spend       ?? 0;
+      const pImpr  = p._sum.impressions ?? 0;
+      const pEngag = p._sum.engagements ?? 0;
+      return {
+        platform:        p.platform,
+        spend:           pSpend,
+        reach:           p._sum.reach       ?? 0,
+        impressions:     pImpr,
+        clicks:          p._sum.clicks      ?? 0,
+        conversions:     p._sum.conversions ?? 0,
+        engagements:     pEngag,
+        cpm:             pImpr > 0 ? (pSpend / pImpr) * 1000 : 0,
+        engagement_rate: pImpr > 0 ? (pEngag / pImpr) * 100  : 0,
+      };
+    });
+
+    const fbOrganic = organic.filter(o => o.source === 'facebook');
+    const igOrganic = organic.filter(o => o.source === 'instagram');
+
+    return {
+      hasData: recordCount > 0,
+      summary: {
+        spend,
+        reach,
+        impressions,
+        clicks,
+        conversions,
+        engagements,
+        posts:           postCount,
+        cpm:             impressions > 0 ? (spend / impressions) * 1000 : 0,
+        ctr:             impressions > 0 ? (clicks / impressions) * 100  : 0,
+        cost_per_result: conversions > 0 ? spend / conversions           : 0,
+        engagement_rate: impressions > 0 ? (engagements / impressions) * 100 : 0,
+      },
+      byPlatform,
+      organic: {
+        facebook: {
+          followers:     fbOrganic[0]?.followers_count ?? 0,
+          new_followers: fbOrganic.reduce((s, o) => s + o.new_followers, 0),
+        },
+        instagram: {
+          followers:     igOrganic[0]?.followers_count ?? 0,
+          new_followers: igOrganic.reduce((s, o) => s + o.new_followers, 0),
+        },
+      },
+      topPosts: {
+        byReach:      topByReach,
+        byEngagement: topByEngagement,
+      },
+    };
+  }
+
   static async getClients() {
     try {
       const metricsClients = await prisma.metric.findMany({

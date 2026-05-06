@@ -4,6 +4,8 @@ import { AdsView } from './modules/ads-view.js';
 import { PostsView } from './modules/posts-view.js';
 import { TiktokView } from './modules/tiktok-view.js';
 import { TiktokAdsView } from './modules/tiktok-ads-view.js';
+import { BrandsView } from './modules/brands-view.js';
+import { AccountsView } from './modules/accounts-view.js';
 
 class App {
     constructor() {
@@ -11,7 +13,9 @@ class App {
             '/ads': AdsView,
             '/publicaciones': PostsView,
             '/tiktok': TiktokView,
-            '/tiktok-ads': TiktokAdsView
+            '/tiktok-ads': TiktokAdsView,
+            '/marcas': BrandsView,
+            '/cuentas': AccountsView,
         }, 'viewContainer');
         
         this.charts = { main: null, organic: null };

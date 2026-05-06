@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { MetaService } from './meta.service';
 import { logger } from '../../core/utils/logger';
+import { prisma } from '../../core/database/prisma.service';
 
 export class MetaController {
   private metaService: MetaService;
@@ -10,37 +11,65 @@ export class MetaController {
   }
 
   /**
-   * Sincronización avanzada desde el Business Manager
-   * GET /meta/sync/business?start=YYYY-MM-DD&end=YYYY-MM-DD
+   * GET /meta/sync?brandId=xxx&start=YYYY-MM-DD&end=YYYY-MM-DD  → sync por marca
+   * GET /meta/sync/business?start=YYYY-MM-DD&end=YYYY-MM-DD      → sync global BM (legacy)
    */
-  public syncBusiness = async (req: Request, res: Response): Promise<void> => {
+  public cronDaily = async (req: Request, res: Response): Promise<void> => {
     try {
-      const { start, end } = req.query;
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 1);
+      const date = yesterday.toISOString().slice(0, 10);
 
-      if (!start || !end) {
-        res.status(400).json({ error: 'Faltan parámetros de fecha (start, end)' });
-        return;
+      const brands = await prisma.brand.findMany({
+        where: { active: true },
+        include: { metaAccounts: true },
+      });
+
+      const results: any[] = [];
+      for (const brand of brands) {
+        const accounts = (brand as any).metaAccounts;
+        if (!accounts?.length) continue;
+        try {
+          const r = await this.metaService.syncBrandData(brand.id, date, date);
+          results.push({ brand: brand.name, ...r.summary });
+        } catch (e: any) {
+          results.push({ brand: brand.name, error: e.message });
+        }
       }
 
-      // Validar que start no sea mayor que end
-      if (new Date(start as string) > new Date(end as string)) {
-        res.status(400).json({ error: 'La fecha de inicio (start) no puede ser posterior a la fecha de fin (end)' });
-        return;
+      res.json({ date, results });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  };
+
+  public syncBusiness = async (req: Request, res: Response): Promise<void> => {
+    const { start, end, brandId } = req.query;
+
+    if (!start || !end) {
+      res.status(400).json({ error: 'Faltan parámetros de fecha (start, end)' });
+      return;
+    }
+    if (new Date(start as string) > new Date(end as string)) {
+      res.status(400).json({ error: 'start no puede ser posterior a end' });
+      return;
+    }
+
+    try {
+      let result: any;
+
+      if (brandId && typeof brandId === 'string') {
+        result = await this.metaService.syncBrandData(brandId, start as string, end as string);
+      } else {
+        result = await this.metaService.syncBusinessData(start as string, end as string);
       }
 
-      const result = await this.metaService.syncBusinessData(start as string, end as string);
       res.status(200).json(result);
     } catch (error: any) {
       const status = error.response?.status || 500;
       const message = error.response?.data?.error?.message || error.message;
-      
-      logger.error(`🚨 Fallo en MetaController.syncBusiness: ${message}`);
+      logger.error(`MetaController.syncBusiness: ${message}`);
       res.status(status).json({ error: message });
     }
   };
-
-  /**
-   * Mantener compatibilidad con el endpoint anterior si es necesario
-   */
-  public getMetrics = this.syncBusiness;
 }

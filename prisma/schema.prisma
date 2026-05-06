@@ -92,6 +92,76 @@ model TiktokDailySnapshot {
   @@map("tiktok_daily_snapshots")
 }
 
+model SocialAccount {
+  id                 String    @id @default(uuid())
+  brandId            String?
+  network            String
+  external_id        String
+  display_name       String?
+  username           String?
+  avatar_url         String?   @db.Text
+  parent_account_id  String?
+  ad_account_id      String?
+  ad_account_name    String?
+  access_token       String    @db.Text
+  refresh_token      String?   @db.Text
+  token_type         String    @default("Bearer")
+  scope              String?
+  expires_at         DateTime?
+  refresh_expires_at DateTime?
+  source             String    @default("oauth")
+  needs_reconnect    Boolean   @default(false)
+  sync_enabled       Boolean   @default(true)
+  last_synced_at     DateTime?
+  connected_at       DateTime  @default(now())
+  updated_at         DateTime  @updatedAt @map("updated_at")
+
+  brand         Brand?          @relation("BrandSocialAccounts", fields: [brandId], references: [id], onDelete: SetNull)
+  parentAccount SocialAccount?  @relation("AccountParent", fields: [parent_account_id], references: [id])
+  childAccounts SocialAccount[] @relation("AccountParent")
+
+  @@unique([network, external_id], name: "network_external_id")
+  @@index([brandId])
+  @@index([network])
+  @@index([needs_reconnect])
+  @@map("social_accounts")
+}
+
+model Brand {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  slug      String   @unique
+  agency    String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt      @map("updated_at")
+
+  metaAccounts   MetaAccount[]
+  socialAccounts SocialAccount[] @relation("BrandSocialAccounts")
+
+  @@map("brands")
+}
+
+model MetaAccount {
+  id                    String    @id @default(uuid())
+  brandId               String
+  page_id               String    @unique
+  page_name             String?
+  page_token            String    @db.Text
+  page_token_expires_at DateTime?
+  ig_account_id         String?
+  ig_username           String?
+  ad_account_id         String?
+  scope                 String?
+  connected_at          DateTime  @default(now())
+  last_synced_at        DateTime?
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([brandId])
+  @@map("meta_accounts")
+}
+
 model Post {
   id              String   @id @default(uuid())
   external_id     String   @unique // ID en Meta/TikTok

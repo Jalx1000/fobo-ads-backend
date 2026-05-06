@@ -33,6 +33,8 @@
                 <a href="/publicaciones" data-link class="text-sm font-bold pb-1 transition-all">PUBLICACIONES</a>
                 <a href="/tiktok-ads" data-link class="text-sm font-bold pb-1 transition-all uppercase">TikTok Ads</a>
                 <a href="/tiktok" data-link class="text-sm font-bold pb-1 transition-all">TIKTOK</a>
+                <a href="/marcas" data-link class="text-sm font-bold pb-1 transition-all">MARCAS</a>
+                <a href="/cuentas" data-link class="text-sm font-bold pb-1 transition-all">CUENTAS</a>
             </div>
         </div>
     </nav>
@@ -43,6 +45,28 @@
             <i class="fas fa-spinner fa-spin text-3xl text-blue-600"></i>
         </div>
     </div>
+
+    <!-- Facebook JS SDK — patrón oficial Meta -->
+    <script>
+      window.fbAsyncInit = function() {
+        FB.init({
+          appId  : '1291095172948908',
+          cookie : true,
+          xfbml  : true,
+          version: 'v25.0'
+        });
+        FB.AppEvents.logPageView();
+      };
+
+      // IIFE oficial — inyecta el script garantizando orden de carga
+      (function(d, s, id) {
+        var js, fjs = d.getElementsByTagName(s)[0];
+        if (d.getElementById(id)) { return; }
+        js = d.createElement(s); js.id = id;
+        js.src = 'https://connect.facebook.net/en_US/sdk.js';
+        fjs.parentNode.insertBefore(js, fjs);
+      }(document, 'script', 'facebook-jssdk'));
+    </script>
 
     <!-- Core App Initialization -->
     <script type="module" src="/dashboard/js/app.js"></script>

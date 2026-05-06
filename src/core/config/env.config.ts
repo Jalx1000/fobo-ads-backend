@@ -20,6 +20,10 @@ const envSchema = z.object({
   META_INSTAGRAM_BUSINESS_ID: z.string().optional(),
   META_BUSINESS_MANAGER_ID: z.string().optional(),
   META_APP_ID: z.string().optional(),
+  META_APP_SECRET: z.string().optional(),
+  META_REDIRECT_URI: z.string().default('https://reports.sofopolis.com/auth/meta/callback'),
+  META_SYSTEM_USER_TOKEN: z.string().optional(),
+  META_SYSTEM_USER_ID: z.string().optional(),
 });
 
 const _env = envSchema.safeParse(process.env);

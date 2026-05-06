@@ -1,7 +1,11 @@
 import express, { Application } from 'express';
 import path from 'path';
 import cors from 'cors';
+import { AccountsController } from './modules/accounts/accounts.controller';
 import { MetaController } from './modules/meta/meta.controller';
+import { MetaAuthController } from './modules/meta/meta.auth.controller';
+import { MetaBmController } from './modules/meta/meta.bm.controller';
+import { BrandsController } from './modules/meta/brands.controller';
 import { TiktokController } from './modules/tiktok/tiktok.controller';
 import { TiktokAuthController } from './modules/tiktok/tiktok.auth.controller';
 import { MetricsController } from './modules/metrics/metrics.controller';
@@ -20,15 +24,46 @@ export const createApp = async (): Promise<Application> => {
   await connectDB();
 
   // Inicializar Controladores
+  const accountsController = new AccountsController();
   const metaController = new MetaController();
+  const metaAuthController = new MetaAuthController();
+  const metaBmController = new MetaBmController();
+  const brandsController = new BrandsController();
   const tiktokController = new TiktokController();
   const tiktokAuthController = new TiktokAuthController();
   const metricsController = new MetricsController();
   const postsController = new PostsController();
 
-  // Rutas de Sincronización
+  // Accounts (Social Accounts unificado)
+  app.get('/accounts', accountsController.getAll);
+  app.post('/accounts/discover', accountsController.discover);
+  app.post('/accounts/:id/assign', accountsController.assign);
+  app.post('/accounts/:id/unassign', accountsController.unassign);
+  app.post('/accounts/:id/refresh', accountsController.refreshToken);
+  app.delete('/accounts/:id', accountsController.delete);
+  app.post('/cron/tokens/refresh', accountsController.cronRefreshTokens);
+
+  // Brands
+  app.get('/brands', brandsController.list);
+  app.get('/brands/:slugOrId', brandsController.get);
+
+  // Meta Sync
   app.get('/meta/sync', metaController.syncBusiness);
   app.get('/meta/sync/business', metaController.syncBusiness);
+
+  // Meta OAuth (por marca)
+  app.get('/meta/auth', metaAuthController.login);
+  app.get('/auth/meta/callback', metaAuthController.callback);
+  app.get('/meta/accounts', metaAuthController.getAccounts);
+  app.delete('/meta/accounts/:accountId', metaAuthController.deleteAccount);
+  app.get('/meta/pages/pending', metaAuthController.getPendingPages);
+  app.post('/meta/pages/confirm', metaAuthController.confirmPages);
+  app.post('/meta/auth/sdk-token', metaAuthController.handleSdkToken);
+
+  // Meta Business Manager
+  app.get('/meta/bm/pages', metaBmController.getPages);
+  app.get('/meta/bm/adaccounts', metaBmController.getAdAccounts);
+  app.post('/meta/bm/assign', metaBmController.assign);
 
   // TikTok API (Información de cuenta y métricas)
   app.get('/tiktok/accounts', tiktokController.getAccounts);
@@ -53,7 +88,11 @@ export const createApp = async (): Promise<Application> => {
 
   app.get('/posts/sync', postsController.syncPosts);
 
+  // Meta Cron
+  app.post('/meta/cron/daily', metaController.cronDaily);
+
   // Rutas de Métricas para el Dashboard
+  app.get('/metrics/report', metricsController.getReport);
   app.get('/metrics/clients', metricsController.getClients);
   app.get('/metrics', metricsController.getMetrics);
   app.get('/metrics/summary', metricsController.getSummary);
@@ -64,7 +103,7 @@ export const createApp = async (): Promise<Application> => {
   // Servir el Dashboard para cualquier ruta que no sea de API
   const dashboardPath = path.join(__dirname, '../public/dashboard/index.html');
   
-  app.get(['/', '/ads', '/publicaciones', '/tiktok'], (req, res) => {
+  app.get(['/', '/ads', '/publicaciones', '/tiktok', '/marcas', '/cuentas'], (req, res) => {
     res.sendFile(dashboardPath);
   });
 

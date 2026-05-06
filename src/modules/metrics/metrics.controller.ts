@@ -9,6 +9,28 @@ export class MetricsController {
     this.metricsService = new MetricsService();
   }
 
+  public getReport = async (req: Request, res: Response): Promise<void> => {
+    const { brandId, start, end, platform } = req.query;
+
+    if (!brandId || !start || !end) {
+      res.status(400).json({ error: 'Faltan parámetros: brandId, start, end' });
+      return;
+    }
+
+    try {
+      const result = await this.metricsService.getSmartReport({
+        brandId:  brandId as string,
+        start:    start as string,
+        end:      end as string,
+        platform: platform as string | undefined,
+      });
+      res.json(result);
+    } catch (error: any) {
+      logger.error(`MetricsController.getReport: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
+  };
+
   public getMetrics = async (req: Request, res: Response): Promise<void> => {
     try {
       const { client, source, platform, start, end } = req.query;
