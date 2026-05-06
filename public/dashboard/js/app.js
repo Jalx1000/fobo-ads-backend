@@ -3,13 +3,15 @@ import { Router } from './modules/router.js';
 import { AdsView } from './modules/ads-view.js';
 import { PostsView } from './modules/posts-view.js';
 import { TiktokView } from './modules/tiktok-view.js';
+import { TiktokAdsView } from './modules/tiktok-ads-view.js';
 
 class App {
     constructor() {
         this.router = new Router({
             '/ads': AdsView,
             '/publicaciones': PostsView,
-            '/tiktok': TiktokView
+            '/tiktok': TiktokView,
+            '/tiktok-ads': TiktokAdsView
         }, 'viewContainer');
         
         this.charts = { main: null, organic: null };
