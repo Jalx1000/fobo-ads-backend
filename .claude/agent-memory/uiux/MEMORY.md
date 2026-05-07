@@ -1,0 +1,1 @@
+- [Frontend patterns — FOBO Ads Next.js](project_frontend_patterns.md) — Confirmed UI patterns from actual code: card variant, sidebar nav shape, auth HOC, filter behavior, feature flags

@@ -15,10 +15,11 @@ export class MetricsRepository {
 
     const where: any = {};
 
-    if (client) where.client = client;
+    if (client !== undefined) where.client = client;
     if (source && source !== 'all') where.source = source;
     if (platform && platform !== 'all') where.platform = platform;
-    where.type = 'ad'; // ← SIEMPRE filtrar solo ads, no posts
+    // type='ad' solo para plataformas publicitarias; google_analytics usa type='web'
+    if (platform !== 'google_analytics') where.type = 'ad';
 
     if (startDate || endDate) {
       where.date = {};
@@ -43,10 +44,10 @@ export class MetricsRepository {
 
     const where: any = {};
 
-    if (client) where.client = client;
+    if (client !== undefined) where.client = client;
     if (source && source !== 'all') where.source = source;
     if (platform && platform !== 'all') where.platform = platform;
-    where.type = 'ad';
+    if (platform !== 'google_analytics') where.type = 'ad';
 
     if (startDate || endDate) {
       where.date = {};

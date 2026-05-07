@@ -1,6 +1,7 @@
 import express, { Application } from 'express';
 import path from 'path';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import { AccountsController } from './modules/accounts/accounts.controller';
 import { MetaController } from './modules/meta/meta.controller';
 import { MetaAuthController } from './modules/meta/meta.auth.controller';
@@ -10,6 +11,8 @@ import { TiktokController } from './modules/tiktok/tiktok.controller';
 import { TiktokAuthController } from './modules/tiktok/tiktok.auth.controller';
 import { MetricsController } from './modules/metrics/metrics.controller';
 import { PostsController } from './modules/posts/posts.controller';
+import { GoogleAuthController } from './modules/google/google.auth.controller';
+import { GoogleController } from './modules/google/google.controller';
 import { connectDB } from './core/database/prisma.service';
 
 export const createApp = async (): Promise<Application> => {
@@ -17,6 +20,7 @@ export const createApp = async (): Promise<Application> => {
 
   // Middleware
   app.use(cors());
+  app.use(cookieParser());
   app.use(express.json());
   app.use(express.static(path.join(__dirname, '../public')));
 
@@ -88,6 +92,20 @@ export const createApp = async (): Promise<Application> => {
 
   app.get('/posts/sync', postsController.syncPosts);
 
+  // Google Analytics OAuth
+  const googleAuthController = new GoogleAuthController();
+  app.get('/google/auth', googleAuthController.login);
+  app.get('/auth/google/analytics/callback', googleAuthController.callback);
+  app.post('/google/auth/refresh', googleAuthController.refresh);
+  app.delete('/google/auth/revoke', googleAuthController.revoke);
+  app.patch('/google/auth/property', googleAuthController.updateProperty);
+  app.get('/google/accounts', googleAuthController.getAccounts);
+  app.get('/google/auth/properties', googleAuthController.listProperties);
+
+  // Google Analytics Sync (ETL)
+  const googleController = new GoogleController();
+  app.get('/google/sync', googleController.sync);
+
   // Meta Cron
   app.post('/meta/cron/daily', metaController.cronDaily);
 
@@ -109,7 +127,7 @@ export const createApp = async (): Promise<Application> => {
 
   // Redirección de seguridad para rutas desconocidas al dashboard
   app.use((req, res, next) => {
-    if (!req.path.startsWith('/metrics') && !req.path.startsWith('/meta') && !req.path.startsWith('/tiktok') && !req.path.startsWith('/auth')) {
+    if (!req.path.startsWith('/metrics') && !req.path.startsWith('/meta') && !req.path.startsWith('/tiktok') && !req.path.startsWith('/auth') && !req.path.startsWith('/google') && !req.path.startsWith('/accounts') && !req.path.startsWith('/brands') && !req.path.startsWith('/posts')) {
       return res.status(200).sendFile(dashboardPath);
     }
     next();

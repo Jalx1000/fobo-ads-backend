@@ -24,6 +24,9 @@ const envSchema = z.object({
   META_REDIRECT_URI: z.string().default('https://reports.sofopolis.com/auth/meta/callback'),
   META_SYSTEM_USER_TOKEN: z.string().optional(),
   META_SYSTEM_USER_ID: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_REDIRECT_URI: z.string().optional(),
 });
 
 const _env = envSchema.safeParse(process.env);

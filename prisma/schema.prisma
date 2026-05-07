@@ -162,6 +162,24 @@ model MetaAccount {
   @@map("meta_accounts")
 }
 
+model GoogleAccount {
+  id             String   @id @default(uuid())
+  client         String
+  email          String?
+  google_user_id String   @unique
+  access_token   String   @db.Text
+  refresh_token  String   @db.Text
+  token_expiry   DateTime
+  property_id    String
+  property_name  String?
+  scope          String
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  @@index([client])
+  @@map("google_accounts")
+}
+
 model Post {
   id              String   @id @default(uuid())
   external_id     String   @unique // ID en Meta/TikTok

@@ -97,4 +97,50 @@ export class ApiService {
         }
         return res.json();
     }
+
+    static async fetchGoogleAccounts(client) {
+        const query = client ? `?client=${encodeURIComponent(client)}` : '';
+        const res = await fetch(`/google/accounts${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchGoogleMetrics(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/metrics?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async revokeGoogleAccount(googleUserId) {
+        const res = await fetch('/google/auth/revoke', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ google_user_id: googleUserId }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async updateGoogleProperty(googleUserId, propertyId) {
+        const res = await fetch('/google/auth/property', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ google_user_id: googleUserId, property_id: propertyId }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
 }

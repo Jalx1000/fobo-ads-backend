@@ -1,0 +1,1 @@
+- [Google Analytics 4 integration](project_google_analytics.md) — Módulo GA4 completo (OAuth + ETL) implementado 2026-05-07, rutas /google/*, tabla google_accounts

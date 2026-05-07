@@ -1,7 +1,8 @@
 const NETWORKS = {
-  facebook:  { label: 'Meta (Facebook + Instagram)', color: '#1877F2', icon: 'fab fa-facebook',  bg: 'bg-blue-600'  },
-  tiktok:    { label: 'TikTok',                      color: '#000000', icon: 'fab fa-tiktok',    bg: 'bg-gray-900'  },
-  google_ads:{ label: 'Google Ads',                  color: '#EA4335', icon: 'fab fa-google',    bg: 'bg-red-600'   },
+  facebook:          { label: 'Meta (Facebook + Instagram)', color: '#1877F2', icon: 'fab fa-facebook',  bg: 'bg-blue-600'   },
+  tiktok:            { label: 'TikTok',                      color: '#000000', icon: 'fab fa-tiktok',    bg: 'bg-gray-900'   },
+  google_ads:        { label: 'Google Ads',                  color: '#EA4335', icon: 'fab fa-google',    bg: 'bg-red-600'    },
+  google_analytics:  { label: 'Google Analytics 4',          color: '#E37400', icon: 'fab fa-google',    bg: 'bg-orange-500' },
 };
 
 const TOKEN_STATUS = {
@@ -52,14 +53,55 @@ export class AccountsView {
 
     static async afterRender() {
         await AccountsView.load();
+
+        // Detectar resultado del callback OAuth de Google
+        const params = new URLSearchParams(window.location.search);
+        if (params.has('google_connected')) {
+            AccountsView.toast('✅ Cuenta de Google Analytics conectada correctamente', 'green');
+            // Limpiar el query string sin recargar la página
+            history.replaceState(null, '', window.location.pathname);
+        } else if (params.has('google_error')) {
+            const errMap = {
+                invalid_state:   'Error de seguridad: sesión inválida. Intenta de nuevo.',
+                missing_code:    'Google no envió el código de autorización.',
+                exchange_failed: 'No se pudo completar la conexión con Google. Intenta de nuevo.',
+            };
+            const msg = errMap[params.get('google_error')] || `Error: ${params.get('google_error')}`;
+            AccountsView.toast(`❌ ${msg}`, 'red');
+            history.replaceState(null, '', window.location.pathname);
+        }
     }
 
     static async load() {
         try {
-            const res  = await fetch('/accounts');
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error);
-            AccountsView._render(data.accounts || [], data.brands || []);
+            const [accRes, gaRes] = await Promise.all([
+                fetch('/accounts'),
+                fetch('/google/accounts'),
+            ]);
+            const accData = await accRes.json();
+            if (!accRes.ok) throw new Error(accData.error);
+
+            // Normalizar cuentas de Google Analytics al mismo formato que las demás
+            let gaAccounts = [];
+            if (gaRes.ok) {
+                const gaData = await gaRes.json();
+                gaAccounts = (Array.isArray(gaData) ? gaData : []).map(ga => ({
+                    id:             ga.id,
+                    network:        'google_analytics',
+                    display_name:   ga.email || ga.google_user_id,
+                    external_id:    ga.google_user_id,
+                    google_user_id: ga.google_user_id,
+                    property_id:    ga.property_id || '',
+                    property_name:  ga.property_name || '',
+                    token_status:   ga.token_expiry && new Date(ga.token_expiry) > new Date() ? 'valid' : 'expired',
+                    expires_at:     ga.token_expiry,
+                    last_synced_at: ga.updated_at,
+                    brandId:        null,
+                }));
+            }
+
+            const allAccounts = [...(accData.accounts || []), ...gaAccounts];
+            AccountsView._render(allAccounts, accData.brands || []);
         } catch(e) {
             document.getElementById('accSections').innerHTML =
                 `<div class="text-center py-12 text-red-500">Error cargando cuentas: ${e.message}</div>`;
@@ -90,8 +132,9 @@ export class AccountsView {
         sections.appendChild(AccountsView._section('facebook', facebook, brands, igMap));
         // Sección TikTok
         sections.appendChild(AccountsView._section('tiktok', tiktok, brands, {}));
-        // Sección Google (próximamente)
-        sections.appendChild(AccountsView._comingSoon('google_ads', 'Google Ads, Analytics 4 y YouTube'));
+        // Sección Google Analytics
+        const googleAnalytics = accounts.filter(a => a.network === 'google_analytics');
+        sections.appendChild(AccountsView._section('google_analytics', googleAnalytics, brands, {}));
     }
 
     static _section(network, accounts, brands, igMap) {
@@ -200,9 +243,24 @@ export class AccountsView {
                 <span class="text-[10px] text-gray-400 flex-shrink-0">${syncLabel}</span>
             </div>
 
+            <!-- Property ID para Google Analytics -->
+            ${acc.network === 'google_analytics' ? `
+            <div class="flex items-center gap-2 pt-1">
+                <label class="text-[10px] font-bold text-gray-400 uppercase flex-shrink-0">Propiedad GA4</label>
+                <span class="text-xs font-mono text-gray-600 truncate flex-1">
+                    ${acc.property_name || acc.property_id || '<span class="text-gray-300 italic">Sin configurar</span>'}
+                </span>
+                <button onclick="AccountsView.openPropertySelector('${acc.id}', '${acc.google_user_id || acc.external_id}')"
+                        class="text-[10px] font-bold px-2 py-1 rounded-lg bg-orange-50 text-orange-600 hover:bg-orange-100 transition-all flex-shrink-0">
+                    ${acc.property_id ? 'Cambiar' : 'Seleccionar'}
+                </button>
+            </div>
+            <p class="text-[10px] text-gray-400 leading-tight">La propiedad define qué sitio web se sincroniza en la pestaña Analytics.</p>
+            ` : ''}
+
             <!-- Acciones -->
             <div class="flex gap-2 flex-wrap">
-                <button onclick="AccountsView.syncAccount('${acc.id}', this)"
+                <button onclick="AccountsView.syncAccount('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}', '${acc.client ?? ''}', this)"
                         class="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 transition-all">
                     <i class="fas fa-sync-alt text-[9px]"></i> Sync
                 </button>
@@ -216,7 +274,7 @@ export class AccountsView {
                         class="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 transition-all">
                     <i class="fas fa-plug text-[9px]"></i> Reconectar
                 </button>` : ''}
-                <button onclick="AccountsView.disconnect('${acc.id}')"
+                <button onclick="AccountsView.disconnect('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}')"
                         class="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-gray-50 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-all ml-auto">
                     <i class="fas fa-unlink text-[9px]"></i> Desconectar
                 </button>
@@ -279,13 +337,19 @@ export class AccountsView {
         }
     }
 
-    static async syncAccount(accountId, btn) {
+    static async syncAccount(accountId, network, googleUserId, client, btn) {
         const today = new Date().toISOString().slice(0,10);
         const start = new Date(Date.now() - 30*86400000).toISOString().slice(0,10);
         btn.disabled = true;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin text-[9px]"></i>';
         try {
-            const res  = await fetch(`/meta/sync?brandId=${accountId}&start=${start}&end=${today}`);
+            let res;
+            if (network === 'google_analytics') {
+                const params = new URLSearchParams({ client: client ?? '', start, end: today });
+                res = await fetch(`/google/sync?${params}`);
+            } else {
+                res = await fetch(`/meta/sync?brandId=${accountId}&start=${start}&end=${today}`);
+            }
             const data = await res.json();
             AccountsView.toast(res.ok ? '✅ Sincronizado' : `❌ ${data.error}`, res.ok ? 'green' : 'red');
             await AccountsView.load();
@@ -297,10 +361,19 @@ export class AccountsView {
         }
     }
 
-    static async disconnect(accountId) {
+    static async disconnect(accountId, network, googleUserId) {
         if (!confirm('¿Desconectar esta cuenta? Se eliminará su acceso pero no los datos ya sincronizados.')) return;
         try {
-            const res = await fetch(`/accounts/${accountId}`, { method: 'DELETE' });
+            let res;
+            if (network === 'google_analytics') {
+                res = await fetch('/google/auth/revoke', {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ google_user_id: googleUserId }),
+                });
+            } else {
+                res = await fetch(`/accounts/${accountId}`, { method: 'DELETE' });
+            }
             if (!res.ok) throw new Error((await res.json()).error);
             AccountsView.toast('Cuenta desconectada', 'gray');
             await AccountsView.load();
@@ -314,6 +387,7 @@ export class AccountsView {
     static openAddModal(network) {
         if (network === 'facebook') AccountsView._openMetaModal();
         else if (network === 'tiktok') AccountsView._openTikTokModal();
+        else if (network === 'google_analytics') AccountsView._openGoogleModal();
     }
 
     static _modal(id, html) {
@@ -617,6 +691,150 @@ export class AccountsView {
     static _startTikTokOAuth() {
         AccountsView.closeModal('tiktokModal');
         window.location.href = '/tiktok/auth';
+    }
+
+    // ── GOOGLE ANALYTICS MODAL ───────────────────────────────────────
+
+    static _openGoogleModal() {
+        AccountsView._modal('googleModal', `
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+                <div class="px-6 py-5 border-b border-gray-100">
+                    <h2 class="text-base font-bold text-gray-900">Conectar Google Analytics 4</h2>
+                    <p class="text-xs text-gray-400 mt-1">Autoriza el acceso a tus propiedades de GA4.</p>
+                </div>
+                <div class="p-6 space-y-3">
+                    <button onclick="AccountsView._startGoogleOAuth()"
+                            class="w-full flex items-center gap-4 p-4 rounded-2xl border-2 border-gray-100 hover:border-orange-300 hover:bg-orange-50 transition-all text-left group">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style="background:#E37400">
+                            <i class="fab fa-google text-white text-sm"></i>
+                        </div>
+                        <div>
+                            <div class="font-bold text-gray-800 text-sm">Iniciar sesión con Google</div>
+                            <div class="text-xs text-gray-400">Se abrirá una ventana de autorización de Google.</div>
+                        </div>
+                        <i class="fas fa-arrow-right text-gray-300 group-hover:text-orange-500 ml-auto transition-colors"></i>
+                    </button>
+                </div>
+                <div class="px-6 pb-5">
+                    <button onclick="AccountsView.closeModal('googleModal')" class="w-full text-sm text-gray-400 hover:text-gray-600 font-semibold py-2">Cancelar</button>
+                </div>
+            </div>`);
+    }
+
+    static _startGoogleOAuth() {
+        AccountsView.closeModal('googleModal');
+        window.location.href = '/google/auth';
+    }
+
+    static async openPropertySelector(accountId, googleUserId) {
+        AccountsView._modal('gaPropModal', `
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+                <div class="px-6 py-5 border-b border-gray-100">
+                    <h2 class="text-base font-bold text-gray-900">Seleccionar propiedad GA4</h2>
+                    <p class="text-xs text-gray-400 mt-1">Elige la propiedad de Google Analytics que quieres conectar.</p>
+                </div>
+                <div class="px-6 py-8 text-center">
+                    <div class="w-8 h-8 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
+                    <p class="text-xs text-gray-400 mt-3">Cargando propiedades...</p>
+                </div>
+            </div>`);
+
+        try {
+            const res = await fetch(`/google/auth/properties?google_user_id=${encodeURIComponent(googleUserId)}`);
+            const properties = await res.json();
+            if (!res.ok) throw new Error(properties.error);
+
+            const modal = document.getElementById('gaPropModal');
+            if (!modal) return;
+
+            if (!properties.length) {
+                modal.querySelector('.bg-white').innerHTML = `
+                    <div class="px-6 py-5 border-b border-gray-100">
+                        <h2 class="text-base font-bold text-gray-900">Seleccionar propiedad GA4</h2>
+                    </div>
+                    <div class="px-6 py-8 text-center text-gray-400">
+                        <i class="fas fa-inbox text-3xl mb-3 text-gray-200"></i>
+                        <p class="text-sm">No se encontraron propiedades GA4 en esta cuenta.</p>
+                        <p class="text-xs mt-1">Verifica que la cuenta tenga acceso a propiedades de Google Analytics 4.</p>
+                    </div>
+                    <div class="px-6 pb-5">
+                        <button onclick="AccountsView.closeModal('gaPropModal')" class="w-full text-sm text-gray-400 hover:text-gray-600 font-semibold py-2">Cerrar</button>
+                    </div>`;
+                return;
+            }
+
+            modal.querySelector('.bg-white').innerHTML = `
+                <div class="px-6 py-5 border-b border-gray-100">
+                    <h2 class="text-base font-bold text-gray-900">Seleccionar propiedad GA4</h2>
+                    <p class="text-xs text-gray-400 mt-1">${properties.length} propiedad${properties.length !== 1 ? 'es' : ''} encontrada${properties.length !== 1 ? 's' : ''}.</p>
+                </div>
+                <div class="px-6 py-4 max-h-72 overflow-y-auto space-y-2" id="gaPropList">
+                    ${properties.map((p, i) => `
+                    <button data-prop-index="${i}"
+                            class="ga-prop-btn w-full flex items-start gap-3 p-3 rounded-xl border border-gray-100 hover:bg-orange-50 hover:border-orange-200 cursor-pointer transition-all text-left">
+                        <div class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5" style="background:#E37400">
+                            <i class="fas fa-chart-line text-white text-xs"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-sm font-semibold text-gray-800 truncate">${p.displayName}</div>
+                            <div class="text-[10px] text-gray-400">${p.accountName}</div>
+                            <div class="text-[10px] font-mono text-gray-300">${p.propertyId}</div>
+                        </div>
+                    </button>`).join('')}
+                </div>
+                <div class="px-6 pb-5 border-t pt-4">
+                    <button onclick="AccountsView.closeModal('gaPropModal')" class="w-full text-sm text-gray-400 hover:text-gray-600 font-semibold py-2">Cancelar</button>
+                </div>`;
+
+            // Bind clicks en memoria — evita problemas con comillas en onclick
+            document.querySelectorAll('.ga-prop-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const p = properties[parseInt(btn.dataset.propIndex)];
+                    AccountsView._selectProperty(googleUserId, p.propertyId, p.displayName);
+                });
+            });
+
+        } catch(e) {
+            AccountsView.closeModal('gaPropModal');
+            AccountsView.toast(`❌ Error cargando propiedades: ${e.message}`, 'red');
+        }
+    }
+
+    static async _selectProperty(googleUserId, propertyId, displayName) {
+        AccountsView.closeModal('gaPropModal');
+        try {
+            const res = await fetch('/google/auth/property', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ google_user_id: googleUserId, property_id: propertyId, property_name: displayName }),
+            });
+            if (!res.ok) throw new Error((await res.json()).error);
+            AccountsView.toast(`✅ Propiedad "${displayName}" configurada`, 'green');
+            await AccountsView.load();
+        } catch(e) {
+            AccountsView.toast(`❌ ${e.message}`, 'red');
+        }
+    }
+
+    static async savePropertyId(accountId, googleUserId) {
+        const input = document.getElementById(`propId-${accountId}`);
+        if (!input) return;
+        const propertyId = input.value.trim();
+        if (!propertyId.startsWith('properties/')) {
+            AccountsView.toast('El Property ID debe tener formato properties/XXXXXXXXX', 'red');
+            return;
+        }
+        try {
+            const res = await fetch('/google/auth/property', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ google_user_id: googleUserId, property_id: propertyId }),
+            });
+            if (!res.ok) throw new Error((await res.json()).error);
+            AccountsView.toast('✅ Property ID guardado', 'green');
+        } catch(e) {
+            AccountsView.toast(`❌ ${e.message}`, 'red');
+        }
     }
 
     // ── TOAST ─────────────────────────────────────────────────────────
