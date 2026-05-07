@@ -7,6 +7,7 @@ const AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL     = 'https://oauth2.googleapis.com/token';
 const REVOKE_URL    = 'https://oauth2.googleapis.com/revoke';
 const USERINFO_URL  = 'https://openidconnect.googleapis.com/v1/userinfo';
+const ADMIN_API_URL = 'https://analyticsadmin.googleapis.com/v1beta/accountSummaries';
 
 // Scopes requeridos para GA4 Data API
 const SCOPES = [
@@ -58,7 +59,7 @@ export class GoogleAuthService {
     return `${AUTHORIZE_URL}?${params.toString()}`;
   }
 
-  async exchangeCodeForToken(code: string, client?: string): Promise<GoogleUserInfo & { property_id: string }> {
+  async exchangeCodeForToken(code: string, client?: string): Promise<GoogleUserInfo & { properties_count: number }> {
     this.assertCredentials();
 
     logger.debug(`[Google exchangeCodeForToken] Iniciando. client="${client}" redirect_uri="${config.GOOGLE_REDIRECT_URI}"`);
@@ -106,17 +107,27 @@ export class GoogleAuthService {
 
     await GoogleAuthRepository.saveAccount({
       google_user_id: userInfo.sub,
-      client: client ?? '',
-      email: userInfo.email,
-      access_token: tokens.access_token,
-      refresh_token: tokens.refresh_token,
+      client:         client ?? '',
+      email:          userInfo.email,
+      access_token:   tokens.access_token,
+      refresh_token:  tokens.refresh_token,
       token_expiry,
-      property_id: '',          // Se actualiza después cuando el usuario elige la propiedad
-      scope: tokens.scope,
+      scope:          tokens.scope,
     });
 
     logger.info(`Google account stored for google_user_id=${userInfo.sub}${client ? ` (client=${client})` : ''}`);
-    return { ...userInfo, property_id: '' };
+
+    // Automatically discover and save all GA4 properties
+    let properties_count = 0;
+    try {
+      const result = await this.listAndSaveProperties(userInfo.sub);
+      properties_count = result.count;
+      logger.info(`[Google exchangeCodeForToken] Saved ${properties_count} properties for google_user_id=${userInfo.sub}`);
+    } catch (e: any) {
+      logger.warn(`[Google exchangeCodeForToken] Could not fetch properties for google_user_id=${userInfo.sub}: ${e.message}`);
+    }
+
+    return { ...userInfo, properties_count };
   }
 
   async refreshAccessToken(google_user_id: string): Promise<string> {
@@ -145,8 +156,6 @@ export class GoogleAuthService {
       access_token: tokens.access_token,
       refresh_token: account.refresh_token, // Google no rota el refresh_token en cada refresh
       token_expiry,
-      property_id: account.property_id,
-      property_name: account.property_name ?? undefined,
       scope: tokens.scope ?? account.scope,
     });
 
@@ -180,24 +189,52 @@ export class GoogleAuthService {
     return res.data;
   }
 
-  async listProperties(google_user_id: string): Promise<{ propertyId: string; displayName: string; accountName: string }[]> {
+  /**
+   * Discovers all GA4 properties from the Admin API (paginated, pageSize=200)
+   * and upserts them into google_analytics_properties.
+   * Returns the total count of properties saved.
+   */
+  async listAndSaveProperties(google_user_id: string): Promise<{ count: number }> {
     const accessToken = await this.getValidAccessToken(google_user_id);
-    const res = await axios.get(
-      'https://analyticsadmin.googleapis.com/v1beta/accountSummaries',
-      { headers: { Authorization: `Bearer ${accessToken}` } }
-    );
-    const summaries: any[] = res.data.accountSummaries || [];
-    const properties: { propertyId: string; displayName: string; accountName: string }[] = [];
-    for (const account of summaries) {
-      for (const prop of account.propertySummaries || []) {
-        properties.push({
-          propertyId:   prop.property,        // "properties/XXXXXXXXX"
-          displayName:  prop.displayName,
-          accountName:  account.displayName,
-        });
+    let pageToken: string | undefined;
+    let totalSaved = 0;
+
+    do {
+      const params: Record<string, string> = { pageSize: '200' };
+      if (pageToken) params.pageToken = pageToken;
+
+      const res = await axios.get(ADMIN_API_URL, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        params,
+      });
+
+      const summaries: any[] = res.data.accountSummaries || [];
+      for (const account of summaries) {
+        for (const prop of account.propertySummaries || []) {
+          await GoogleAuthRepository.upsertProperty({
+            google_user_id,
+            property_id: prop.property,       // "properties/XXXXXXXXX"
+            property_name: prop.displayName,
+          });
+          totalSaved++;
+        }
       }
-    }
-    return properties;
+      pageToken = res.data.nextPageToken;
+    } while (pageToken);
+
+    return { count: totalSaved };
+  }
+
+  /**
+   * Returns the list of properties for a given account from the database.
+   */
+  async listProperties(google_user_id: string): Promise<{ propertyId: string; displayName: string; is_active: boolean }[]> {
+    const props = await GoogleAuthRepository.findPropertiesByGoogleUserId(google_user_id);
+    return props.map((p) => ({
+      propertyId: p.property_id,
+      displayName: p.property_name ?? p.property_id,
+      is_active: p.is_active,
+    }));
   }
 
   async revokeToken(access_token: string): Promise<void> {

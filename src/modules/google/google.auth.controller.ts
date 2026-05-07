@@ -22,8 +22,6 @@ export class GoogleAuthController {
       const url = this.authService.buildAuthorizeUrl(state, client || undefined);
 
       // SameSite=None; Secure es necesario para flujos OAuth cross-site con HTTPS.
-      // Con SameSite=Lax las cookies se envían en redirects GET al mismo site,
-      // pero si el reverse proxy (Traefik/EasyPanel) altera el origen, pueden perderse.
       const sameSite = 'None; Secure';
       const cookies = [
         `${STATE_COOKIE}=${state}; Path=/; HttpOnly; SameSite=${sameSite}; Max-Age=${COOKIE_MAX_AGE_S}`,
@@ -75,14 +73,14 @@ export class GoogleAuthController {
       const client = rawClient ? decodeURIComponent(rawClient) : undefined;
       logger.debug(`[Google callback] client resolved to: "${client}"`);
 
-      await this.authService.exchangeCodeForToken(code, client);
+      const result = await this.authService.exchangeCodeForToken(code, client);
 
       // Limpiar cookies de estado
       res.setHeader('Set-Cookie', [
         `${STATE_COOKIE}=; Path=/; HttpOnly; Max-Age=0`,
         `${CLIENT_COOKIE}=; Path=/; HttpOnly; Max-Age=0`,
       ]);
-      res.redirect('/cuentas?google_connected=true');
+      res.redirect(`/cuentas?google_connected=true&properties=${result.properties_count}`);
     } catch (error: any) {
       logger.error(`[Google callback] EXCEPTION: ${error.message}`);
       logger.error(`[Google callback] Stack: ${error.stack}`);
@@ -136,8 +134,12 @@ export class GoogleAuthController {
         ? await GoogleAuthRepository.findByClient(client)
         : await GoogleAuthRepository.findAll();
 
-      // No exponer tokens al frontend
-      const safe = accounts.map(({ access_token, refresh_token, ...rest }) => rest);
+      // No exponer tokens al frontend — incluir active_properties_count
+      const safe = accounts.map(({ access_token, refresh_token, _count, properties, ...rest }) => ({
+        ...rest,
+        active_properties_count: _count?.properties ?? 0,
+        active_properties: properties ?? [],
+      }));
       res.status(200).json(safe);
     } catch (error: any) {
       logger.error(`Google getAccounts failed: ${error.message}`);
@@ -145,6 +147,10 @@ export class GoogleAuthController {
     }
   };
 
+  /**
+   * GET /google/auth/properties?google_user_id=...
+   * Lists all properties for a given account (from DB, not API).
+   */
   public listProperties = async (req: Request, res: Response): Promise<void> => {
     try {
       const google_user_id = typeof req.query.google_user_id === 'string' ? req.query.google_user_id : undefined;
@@ -152,7 +158,7 @@ export class GoogleAuthController {
         res.status(400).json({ error: 'Missing google_user_id' });
         return;
       }
-      const properties = await this.authService.listProperties(google_user_id);
+      const properties = await GoogleAuthRepository.findPropertiesByGoogleUserId(google_user_id);
       res.status(200).json(properties);
     } catch (error: any) {
       logger.error(`Google listProperties failed: ${error.message}`);
@@ -160,12 +166,36 @@ export class GoogleAuthController {
     }
   };
 
+  /**
+   * GET /google/accounts/:google_user_id/properties
+   * Same as listProperties but via path param.
+   */
+  public getPropertiesByAccount = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const google_user_id = String(req.params.google_user_id ?? '');
+      if (!google_user_id) {
+        res.status(400).json({ error: 'Missing google_user_id' });
+        return;
+      }
+      const properties = await GoogleAuthRepository.findPropertiesByGoogleUserId(google_user_id);
+      res.status(200).json(properties);
+    } catch (error: any) {
+      logger.error(`Google getPropertiesByAccount failed: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
+  };
+
+  /**
+   * PATCH /google/auth/property
+   * Toggle is_active for a specific property.
+   * Body: { google_user_id, property_id, is_active: boolean }
+   */
   public updateProperty = async (req: Request, res: Response): Promise<void> => {
     try {
-      const { google_user_id, property_id, property_name } = req.body as {
+      const { google_user_id, property_id, is_active } = req.body as {
         google_user_id?: string;
         property_id?: string;
-        property_name?: string;
+        is_active?: boolean;
       };
 
       if (!google_user_id || !property_id) {
@@ -179,17 +209,9 @@ export class GoogleAuthController {
         return;
       }
 
-      await GoogleAuthRepository.saveAccount({
-        google_user_id: account.google_user_id,
-        client: account.client,
-        email: account.email ?? undefined,
-        access_token: account.access_token,
-        refresh_token: account.refresh_token,
-        token_expiry: account.token_expiry,
-        scope: account.scope,
-        property_id,
-        property_name: property_name ?? account.property_name ?? undefined,
-      });
+      // If is_active is explicitly provided, use it; otherwise default to true (backward compat)
+      const activeValue = typeof is_active === 'boolean' ? is_active : true;
+      await GoogleAuthRepository.setPropertyActive(google_user_id, property_id, activeValue);
 
       res.status(200).json({ success: true });
     } catch (error: any) {

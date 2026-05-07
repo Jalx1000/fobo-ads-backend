@@ -46,17 +46,27 @@ export class GoogleMetricsController {
 
   public sync = async (req: Request, res: Response): Promise<void> => {
     try {
-      const property_id = typeof req.query.property_id === 'string' ? req.query.property_id : undefined;
-      const start       = typeof req.query.start       === 'string' ? req.query.start       : undefined;
-      const end         = typeof req.query.end         === 'string' ? req.query.end         : undefined;
+      const google_user_id = typeof req.query.google_user_id === 'string' ? req.query.google_user_id : undefined;
+      const property_id    = typeof req.query.property_id    === 'string' ? req.query.property_id    : undefined;
+      const start          = typeof req.query.start          === 'string' ? req.query.start          : undefined;
+      const end            = typeof req.query.end            === 'string' ? req.query.end            : undefined;
 
-      if (!property_id || !start || !end) {
-        res.status(400).json({ error: 'Missing required query params: property_id, start, end' });
+      if (!start || !end) {
+        res.status(400).json({ error: 'Missing required query params: start, end' });
         return;
       }
 
-      const result = await this.service.syncProperty(property_id, start, end);
-      res.status(200).json({ success: true, ...result });
+      if (google_user_id) {
+        // Sync ALL active properties for this account
+        const result = await this.service.syncAllProperties(google_user_id, start, end);
+        res.status(200).json({ success: true, ...result });
+      } else if (property_id) {
+        // Sync a single property (backward compat)
+        const result = await this.service.syncProperty(property_id, start, end);
+        res.status(200).json({ success: true, ...result });
+      } else {
+        res.status(400).json({ error: 'Missing required query param: google_user_id or property_id' });
+      }
     } catch (err: any) {
       logger.error(`[google-metrics] sync failed: ${err.message}`);
       res.status(err.status === 403 ? 403 : err.status === 404 ? 404 : 500).json({

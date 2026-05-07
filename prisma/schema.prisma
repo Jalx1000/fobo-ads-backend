@@ -170,14 +170,29 @@ model GoogleAccount {
   access_token   String   @db.Text
   refresh_token  String   @db.Text
   token_expiry   DateTime
-  property_id    String
-  property_name  String?
   scope          String
   created_at     DateTime @default(now())
   updated_at     DateTime @updatedAt
 
+  properties     GoogleAnalyticsProperty[]
+
   @@index([client])
   @@map("google_accounts")
+}
+
+model GoogleAnalyticsProperty {
+  id             String   @id @default(uuid())
+  google_user_id String
+  property_id    String
+  property_name  String?
+  is_active      Boolean  @default(true)
+  created_at     DateTime @default(now())
+
+  account        GoogleAccount @relation(fields: [google_user_id], references: [google_user_id], onDelete: Cascade)
+
+  @@unique([google_user_id, property_id])
+  @@index([google_user_id])
+  @@map("google_analytics_properties")
 }
 
 model GoogleAnalyticsMetric {

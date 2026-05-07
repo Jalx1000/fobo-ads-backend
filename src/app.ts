@@ -101,6 +101,7 @@ export const createApp = async (): Promise<Application> => {
   app.patch('/google/auth/property', googleAuthController.updateProperty);
   app.get('/google/accounts', googleAuthController.getAccounts);
   app.get('/google/auth/properties', googleAuthController.listProperties);
+  app.get('/google/accounts/:google_user_id/properties', googleAuthController.getPropertiesByAccount);
 
   // Google Analytics Metrics (ETL + read)
   const googleMetricsController = new GoogleMetricsController();

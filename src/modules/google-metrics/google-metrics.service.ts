@@ -30,15 +30,16 @@ export class GoogleMetricsService {
   private authService = new GoogleAuthService();
 
   async syncProperty(propertyId: string, start: string, end: string): Promise<{ synced: number }> {
-    const account = await GoogleAuthRepository.findByPropertyId(propertyId);
-    if (!account) {
+    const prop = await GoogleAuthRepository.findPropertyByPropertyId(propertyId);
+    if (!prop) {
       throw Object.assign(new Error(`No Google account linked to property_id=${propertyId}`), {
         status: 404,
       });
     }
+    const account = prop.account;
 
     const accessToken = await this.authService.getValidAccessToken(account.google_user_id);
-    const url = `${GA4_API_BASE}/${account.property_id}:runReport`;
+    const url = `${GA4_API_BASE}/${prop.property_id}:runReport`;
     const requestBody = {
       dateRanges: [{ startDate: start, endDate: end }],
       dimensions: DIMENSIONS,
@@ -46,7 +47,7 @@ export class GoogleMetricsService {
     };
 
     logger.debug(
-      `[google-metrics sync] POST ${url} property=${account.property_id} range=${start}..${end}`,
+      `[google-metrics sync] POST ${url} property=${prop.property_id} range=${start}..${end}`,
     );
 
     try {
@@ -56,18 +57,18 @@ export class GoogleMetricsService {
 
       const rowCount = response.data?.rows?.length ?? 0;
       logger.info(
-        `[google-metrics sync] HTTP ${response.status} property=${account.property_id} rows=${rowCount}`,
+        `[google-metrics sync] HTTP ${response.status} property=${prop.property_id} rows=${rowCount}`,
       );
 
       const metrics = GoogleMetricsTransformer.transform(
         response.data,
-        account.property_id,
+        prop.property_id,
         account.client,
       );
       const upserted = await GoogleMetricsRepository.upsertMetrics(metrics);
 
       logger.info(
-        `[google-metrics sync] ${upserted} rows upserted (client="${account.client}", property=${account.property_id})`,
+        `[google-metrics sync] ${upserted} rows upserted (client="${account.client}", property=${prop.property_id})`,
       );
 
       return { synced: upserted };
@@ -78,7 +79,7 @@ export class GoogleMetricsService {
       const apiReason  = apiBody?.error?.details?.[0]?.reason;
       logger.error(
         `[google-metrics sync] FAILED google_user_id=${account.google_user_id} ` +
-        `property=${account.property_id} status=${status ?? 'n/a'} ` +
+        `property=${prop.property_id} status=${status ?? 'n/a'} ` +
         `reason=${apiReason ?? 'n/a'} message="${apiMessage ?? err.message}"`,
       );
       if (apiBody) {
@@ -90,6 +91,54 @@ export class GoogleMetricsService {
       wrapped.apiBody = apiBody;
       throw wrapped;
     }
+  }
+
+  /**
+   * Syncs ALL active properties for a given google_user_id.
+   * Does not stop on first error — accumulates results and errors.
+   */
+  async syncAllProperties(
+    google_user_id: string,
+    start: string,
+    end: string,
+  ): Promise<{
+    synced: number;
+    properties: Array<{ property_id: string; synced: number; error?: string }>;
+  }> {
+    const activeProps = await GoogleAuthRepository.findActiveProperties(google_user_id);
+
+    if (activeProps.length === 0) {
+      throw Object.assign(
+        new Error(`No active GA4 properties for google_user_id=${google_user_id}`),
+        { status: 404 },
+      );
+    }
+
+    logger.info(
+      `[google-metrics sync-all] Syncing ${activeProps.length} active properties for google_user_id=${google_user_id}`,
+    );
+
+    let totalSynced = 0;
+    const results: Array<{ property_id: string; synced: number; error?: string }> = [];
+
+    for (const prop of activeProps) {
+      try {
+        const result = await this.syncProperty(prop.property_id, start, end);
+        totalSynced += result.synced;
+        results.push({ property_id: prop.property_id, synced: result.synced });
+      } catch (err: any) {
+        logger.error(
+          `[google-metrics sync-all] Failed for property=${prop.property_id}: ${err.message}`,
+        );
+        results.push({ property_id: prop.property_id, synced: 0, error: err.message });
+      }
+    }
+
+    logger.info(
+      `[google-metrics sync-all] Done. total_synced=${totalSynced} properties=${activeProps.length}`,
+    );
+
+    return { synced: totalSynced, properties: results };
   }
 
   getMetrics(filters: GoogleMetricsFilters) {
