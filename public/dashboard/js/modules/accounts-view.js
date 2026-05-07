@@ -260,7 +260,7 @@ export class AccountsView {
 
             <!-- Acciones -->
             <div class="flex gap-2 flex-wrap">
-                <button onclick="AccountsView.syncAccount('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}', '${acc.client ?? ''}', this)"
+                <button onclick="AccountsView.syncAccount('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}', '${acc.property_id ?? ''}', this)"
                         class="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 transition-all">
                     <i class="fas fa-sync-alt text-[9px]"></i> Sync
                 </button>
@@ -337,7 +337,7 @@ export class AccountsView {
         }
     }
 
-    static async syncAccount(accountId, network, googleUserId, client, btn) {
+    static async syncAccount(accountId, network, googleUserId, propertyId, btn) {
         const today = new Date().toISOString().slice(0,10);
         const start = new Date(Date.now() - 30*86400000).toISOString().slice(0,10);
         btn.disabled = true;
@@ -345,8 +345,14 @@ export class AccountsView {
         try {
             let res;
             if (network === 'google_analytics') {
-                const params = new URLSearchParams({ client: client ?? '', start, end: today });
-                res = await fetch(`/google/sync?${params}`);
+                if (!propertyId) {
+                    AccountsView.toast('Configura una propiedad GA4 antes de sincronizar', 'red');
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fas fa-sync-alt text-[9px]"></i> Sync';
+                    return;
+                }
+                const params = new URLSearchParams({ property_id: propertyId, start, end: today });
+                res = await fetch(`/google-metrics/sync?${params}`);
             } else {
                 res = await fetch(`/meta/sync?brandId=${accountId}&start=${start}&end=${today}`);
             }

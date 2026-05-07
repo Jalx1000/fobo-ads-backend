@@ -11,34 +11,46 @@ function formatDuration(seconds) {
 
 function sumMetrics(metrics) {
     return metrics.reduce((acc, m) => {
-        acc.clicks       += m.clicks       || 0;   // sessions
-        acc.reach        += m.reach        || 0;   // activeUsers
-        acc.impressions  += m.impressions  || 0;   // screenPageViews
-        acc.conversions  += m.conversions  || 0;   // keyEvents
-        acc.events       += m.cpm          || 0;   // eventCount
-        acc.engagements  += m.engagements  || 0;   // newUsers
-        acc.spend        += m.spend        || 0;   // totalRevenue
-        // Weighted average for ctr and cost_per_result
-        acc._ctr_sum     += (m.ctr        || 0) * (m.impressions || 1);
-        acc._cpr_sum     += (m.cost_per_result || 0) * (m.clicks || 1);
-        acc._imp_total   += m.impressions  || 1;
-        acc._clk_total   += m.clicks       || 1;
+        acc.sessions          += m.sessions           || 0;
+        acc.active_users      += m.active_users       || 0;
+        acc.screen_page_views += m.screen_page_views  || 0;
+        acc.key_events        += m.key_events         || 0;
+        acc.event_count       += m.event_count        || 0;
+        acc.new_users         += m.new_users          || 0;
+        acc.total_revenue     += m.total_revenue      || 0;
+        // Weighted averages
+        acc._bounce_sum   += (m.bounce_rate          || 0) * (m.screen_page_views || 1);
+        acc._dur_sum      += (m.avg_session_duration || 0) * (m.sessions          || 1);
+        acc._views_total  += m.screen_page_views || 1;
+        acc._sess_total   += m.sessions          || 1;
         return acc;
-    }, { clicks: 0, reach: 0, impressions: 0, conversions: 0, events: 0, engagements: 0, spend: 0, _ctr_sum: 0, _cpr_sum: 0, _imp_total: 0, _clk_total: 0 });
+    }, {
+        sessions: 0, active_users: 0, screen_page_views: 0,
+        key_events: 0, event_count: 0, new_users: 0, total_revenue: 0,
+        _bounce_sum: 0, _dur_sum: 0, _views_total: 0, _sess_total: 0,
+    });
 }
 
 function groupBySource(metrics) {
     const map = {};
     for (const m of metrics) {
-        const key = `${m.campaign || 'Directo'}|||${m.adset || '(none)'}`;
-        if (!map[key]) map[key] = { source: m.campaign || 'Directo', medium: m.adset || '(none)', clicks: 0, reach: 0, impressions: 0, conversions: 0, events: 0 };
-        map[key].clicks      += m.clicks      || 0;   // sessions
-        map[key].reach       += m.reach       || 0;   // activeUsers
-        map[key].impressions += m.impressions || 0;   // pageviews
-        map[key].conversions += m.conversions || 0;   // keyEvents
-        map[key].events      += m.cpm         || 0;   // eventCount
+        const src = m.session_source || 'Directo';
+        const med = m.session_medium || '(none)';
+        const key = `${src}|||${med}`;
+        if (!map[key]) {
+            map[key] = {
+                source: src, medium: med,
+                sessions: 0, active_users: 0, screen_page_views: 0,
+                key_events: 0, event_count: 0,
+            };
+        }
+        map[key].sessions          += m.sessions           || 0;
+        map[key].active_users      += m.active_users       || 0;
+        map[key].screen_page_views += m.screen_page_views  || 0;
+        map[key].key_events        += m.key_events         || 0;
+        map[key].event_count       += m.event_count        || 0;
     }
-    return Object.values(map).sort((a, b) => b.clicks - a.clicks);
+    return Object.values(map).sort((a, b) => b.sessions - a.sessions);
 }
 
 export const AnalyticsView = {
@@ -302,6 +314,11 @@ export const AnalyticsView = {
         };
 
         // Sincronizar con el backend
+        const getSelectedPropertyId = () => {
+            const opt = elProperty.options[elProperty.selectedIndex];
+            return opt ? (opt.dataset.property ?? '') : '';
+        };
+
         const syncData = async () => {
             const googleUserId = elProperty.value;
 
@@ -310,7 +327,11 @@ export const AnalyticsView = {
                 return;
             }
 
-            const client = getSelectedClient();
+            const propertyId = getSelectedPropertyId();
+            if (!propertyId) {
+                showToast('La cuenta seleccionada no tiene propiedad GA4 configurada', 'gray');
+                return;
+            }
 
             elSyncBtn.disabled = true;
             elSyncIcon.className = 'fas fa-spinner fa-spin text-xs';
@@ -319,7 +340,7 @@ export const AnalyticsView = {
             try {
                 const start = elStart.value;
                 const end   = elEnd.value;
-                const url   = `/google/sync?client=${encodeURIComponent(client)}&start=${start}&end=${end}`;
+                const url   = `/google-metrics/sync?property_id=${encodeURIComponent(propertyId)}&start=${start}&end=${end}`;
                 const res   = await fetch(url);
                 const data  = await res.json();
 
@@ -361,18 +382,21 @@ export const AnalyticsView = {
                 return;
             }
 
-            const client = getSelectedClient();
+            const propertyId = getSelectedPropertyId();
+            if (!propertyId) {
+                showState('noproperty');
+                return;
+            }
 
             showState('loading');
             const params = new URLSearchParams({
-                platform: 'google_analytics',
-                client,
+                property_id: propertyId,
                 start: elStart.value,
                 end:   elEnd.value,
             });
 
             try {
-                const res = await fetch(`/metrics?${params}`);
+                const res = await fetch(`/google-metrics?${params}`);
                 if (!res.ok) throw new Error((await res.json()).error || 'Error al cargar métricas');
                 const metrics = await res.json();
 
@@ -382,17 +406,18 @@ export const AnalyticsView = {
                 }
 
                 const totals = sumMetrics(metrics);
-                const ctr    = totals._imp_total > 0 ? totals._ctr_sum / totals._imp_total : 0;
-                const cpr    = totals._clk_total > 0 ? totals._cpr_sum / totals._clk_total : 0;
+                const bounce = totals._views_total > 0 ? totals._bounce_sum / totals._views_total : 0;
+                const dur    = totals._sess_total  > 0 ? totals._dur_sum    / totals._sess_total  : 0;
 
-                document.getElementById('gaSessions').textContent    = totals.clicks.toLocaleString();
-                document.getElementById('gaUsers').textContent       = totals.reach.toLocaleString();
-                document.getElementById('gaPageviews').textContent   = totals.impressions.toLocaleString();
-                document.getElementById('gaConversions').textContent = totals.conversions.toLocaleString();
-                document.getElementById('gaEvents').textContent      = totals.events.toLocaleString();
-                document.getElementById('gaNewUsers').textContent    = totals.engagements.toLocaleString();
-                document.getElementById('gaBounce').textContent      = `${(ctr * 100).toFixed(1)}%`;
-                document.getElementById('gaDuration').textContent    = formatDuration(cpr);
+                document.getElementById('gaSessions').textContent    = totals.sessions.toLocaleString();
+                document.getElementById('gaUsers').textContent       = totals.active_users.toLocaleString();
+                document.getElementById('gaPageviews').textContent   = totals.screen_page_views.toLocaleString();
+                document.getElementById('gaConversions').textContent = totals.key_events.toLocaleString();
+                document.getElementById('gaEvents').textContent      = totals.event_count.toLocaleString();
+                document.getElementById('gaNewUsers').textContent    = totals.new_users.toLocaleString();
+                // GA4 returns bounceRate as decimal 0-1 → multiply by 100 for percentage display.
+                document.getElementById('gaBounce').textContent      = `${(bounce * 100).toFixed(1)}%`;
+                document.getElementById('gaDuration').textContent    = formatDuration(dur);
 
                 const groups = groupBySource(metrics);
                 const tbody  = document.getElementById('gaTableBody');
@@ -404,11 +429,11 @@ export const AnalyticsView = {
                             <div class="font-semibold text-gray-800">${g.source}</div>
                             <div class="text-[10px] text-gray-400">${g.medium}</div>
                         </td>
-                        <td class="text-right py-3 px-4 font-mono text-gray-700">${g.clicks.toLocaleString()}</td>
-                        <td class="text-right py-3 px-4 font-mono text-gray-700">${g.reach.toLocaleString()}</td>
-                        <td class="text-right py-3 px-4 font-mono text-gray-700">${g.impressions.toLocaleString()}</td>
-                        <td class="text-right py-3 px-4 font-bold" style="color:#8b5cf6">${g.conversions.toLocaleString()}</td>
-                        <td class="text-right py-3 px-6 font-mono text-gray-700">${g.events.toLocaleString()}</td>
+                        <td class="text-right py-3 px-4 font-mono text-gray-700">${g.sessions.toLocaleString()}</td>
+                        <td class="text-right py-3 px-4 font-mono text-gray-700">${g.active_users.toLocaleString()}</td>
+                        <td class="text-right py-3 px-4 font-mono text-gray-700">${g.screen_page_views.toLocaleString()}</td>
+                        <td class="text-right py-3 px-4 font-bold" style="color:#8b5cf6">${g.key_events.toLocaleString()}</td>
+                        <td class="text-right py-3 px-6 font-mono text-gray-700">${g.event_count.toLocaleString()}</td>
                     </tr>`).join('');
 
                 showState('content');

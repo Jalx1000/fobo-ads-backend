@@ -18,8 +18,7 @@ export class MetricsRepository {
     if (client !== undefined) where.client = client;
     if (source && source !== 'all') where.source = source;
     if (platform && platform !== 'all') where.platform = platform;
-    // type='ad' solo para plataformas publicitarias; google_analytics usa type='web'
-    if (platform !== 'google_analytics') where.type = 'ad';
+    where.type = 'ad';
 
     if (startDate || endDate) {
       where.date = {};
@@ -47,7 +46,7 @@ export class MetricsRepository {
     if (client !== undefined) where.client = client;
     if (source && source !== 'all') where.source = source;
     if (platform && platform !== 'all') where.platform = platform;
-    if (platform !== 'google_analytics') where.type = 'ad';
+    where.type = 'ad';
 
     if (startDate || endDate) {
       where.date = {};

@@ -12,7 +12,7 @@ import { TiktokAuthController } from './modules/tiktok/tiktok.auth.controller';
 import { MetricsController } from './modules/metrics/metrics.controller';
 import { PostsController } from './modules/posts/posts.controller';
 import { GoogleAuthController } from './modules/google/google.auth.controller';
-import { GoogleController } from './modules/google/google.controller';
+import { GoogleMetricsController } from './modules/google-metrics/google-metrics.controller';
 import { connectDB } from './core/database/prisma.service';
 
 export const createApp = async (): Promise<Application> => {
@@ -102,9 +102,12 @@ export const createApp = async (): Promise<Application> => {
   app.get('/google/accounts', googleAuthController.getAccounts);
   app.get('/google/auth/properties', googleAuthController.listProperties);
 
-  // Google Analytics Sync (ETL)
-  const googleController = new GoogleController();
-  app.get('/google/sync', googleController.sync);
+  // Google Analytics Metrics (ETL + read)
+  const googleMetricsController = new GoogleMetricsController();
+  app.get('/google-metrics',         googleMetricsController.getMetrics);
+  app.get('/google-metrics/summary', googleMetricsController.getSummary);
+  app.get('/google-metrics/sources', googleMetricsController.getSources);
+  app.get('/google-metrics/sync',    googleMetricsController.sync);
 
   // Meta Cron
   app.post('/meta/cron/daily', metaController.cronDaily);
@@ -127,7 +130,7 @@ export const createApp = async (): Promise<Application> => {
 
   // Redirección de seguridad para rutas desconocidas al dashboard
   app.use((req, res, next) => {
-    if (!req.path.startsWith('/metrics') && !req.path.startsWith('/meta') && !req.path.startsWith('/tiktok') && !req.path.startsWith('/auth') && !req.path.startsWith('/google') && !req.path.startsWith('/accounts') && !req.path.startsWith('/brands') && !req.path.startsWith('/posts')) {
+    if (!req.path.startsWith('/metrics') && !req.path.startsWith('/meta') && !req.path.startsWith('/tiktok') && !req.path.startsWith('/auth') && !req.path.startsWith('/google') && !req.path.startsWith('/google-metrics') && !req.path.startsWith('/accounts') && !req.path.startsWith('/brands') && !req.path.startsWith('/posts')) {
       return res.status(200).sendFile(dashboardPath);
     }
     next();

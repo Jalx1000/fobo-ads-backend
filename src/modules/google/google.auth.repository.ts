@@ -38,6 +38,10 @@ export class GoogleAuthRepository {
     return prisma.googleAccount.findMany({ where: { client } });
   }
 
+  static async findByPropertyId(property_id: string) {
+    return prisma.googleAccount.findFirst({ where: { property_id } });
+  }
+
   static async findAll() {
     return prisma.googleAccount.findMany({
       orderBy: { created_at: 'desc' },

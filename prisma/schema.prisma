@@ -180,6 +180,34 @@ model GoogleAccount {
   @@map("google_accounts")
 }
 
+model GoogleAnalyticsMetric {
+  id                   String   @id @default(uuid())
+  property_id          String
+  client               String   // puede ser '' si la cuenta no tiene client asignado
+  date                 String   // 'YYYY-MM-DD'
+  session_source       String   @default("")
+  session_medium       String   @default("")
+
+  // Métricas nativas GA4
+  sessions             Int      @default(0)
+  active_users         Int      @default(0)
+  new_users            Int      @default(0)
+  screen_page_views    Int      @default(0)
+  bounce_rate          Float    @default(0)   // 0-1 (decimal nativo GA4)
+  avg_session_duration Float    @default(0)   // segundos
+  key_events           Int      @default(0)
+  event_count          Int      @default(0)
+  total_revenue        Float    @default(0)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt      @map("updated_at")
+
+  @@unique([property_id, date, session_source, session_medium], name: "ga_metric_unique")
+  @@index([client, date])
+  @@index([property_id, date])
+  @@map("google_analytics_metrics")
+}
+
 model Post {
   id              String   @id @default(uuid())
   external_id     String   @unique // ID en Meta/TikTok
