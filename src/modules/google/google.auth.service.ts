@@ -237,6 +237,38 @@ export class GoogleAuthService {
     }));
   }
 
+  /**
+   * Refreshes tokens for all Google accounts that expire within the next hour.
+   * Safe to call from a cron job or manually. Returns per-account results.
+   */
+  async refreshAllExpiring(): Promise<{ total: number; refreshed: number; errors: number; results: Array<{ google_user_id: string; email: string | null; action: string; error?: string }> }> {
+    const accounts = await GoogleAuthRepository.findAll();
+    const ONE_HOUR_MS = 60 * 60 * 1000;
+    const results: Array<{ google_user_id: string; email: string | null; action: string; error?: string }> = [];
+    let refreshed = 0;
+    let errors = 0;
+
+    for (const account of accounts) {
+      const timeLeft = account.token_expiry.getTime() - Date.now();
+      if (timeLeft > ONE_HOUR_MS) {
+        results.push({ google_user_id: account.google_user_id, email: account.email ?? null, action: 'skipped' });
+        continue;
+      }
+      try {
+        await this.refreshAccessToken(account.google_user_id);
+        refreshed++;
+        results.push({ google_user_id: account.google_user_id, email: account.email ?? null, action: 'refreshed' });
+      } catch (e: any) {
+        errors++;
+        logger.error(`[Google refreshAll] Failed for google_user_id=${account.google_user_id}: ${e.message}`);
+        results.push({ google_user_id: account.google_user_id, email: account.email ?? null, action: 'error', error: e.message });
+      }
+    }
+
+    logger.info(`[Google refreshAll] Done. total=${accounts.length} refreshed=${refreshed} errors=${errors}`);
+    return { total: accounts.length, refreshed, errors, results };
+  }
+
   async revokeToken(access_token: string): Promise<void> {
     await axios.post(REVOKE_URL, null, {
       params: { token: access_token },

@@ -150,6 +150,7 @@ export class GoogleAuthController {
   /**
    * GET /google/auth/properties?google_user_id=...
    * Lists all properties for a given account (from DB, not API).
+   * Returns fields mapped for the frontend: propertyId, displayName, accountName, is_active.
    */
   public listProperties = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -158,8 +159,17 @@ export class GoogleAuthController {
         res.status(400).json({ error: 'Missing google_user_id' });
         return;
       }
+      const account = await GoogleAuthRepository.findByGoogleUserId(google_user_id);
       const properties = await GoogleAuthRepository.findPropertiesByGoogleUserId(google_user_id);
-      res.status(200).json(properties);
+      const accountLabel = account?.email ?? google_user_id;
+      res.status(200).json(
+        properties.map((p) => ({
+          propertyId:  p.property_id,
+          displayName: p.property_name ?? p.property_id,
+          accountName: accountLabel,
+          is_active:   p.is_active,
+        })),
+      );
     } catch (error: any) {
       logger.error(`Google listProperties failed: ${error.message}`);
       res.status(500).json({ error: error.message });
@@ -177,8 +187,17 @@ export class GoogleAuthController {
         res.status(400).json({ error: 'Missing google_user_id' });
         return;
       }
+      const account = await GoogleAuthRepository.findByGoogleUserId(google_user_id);
       const properties = await GoogleAuthRepository.findPropertiesByGoogleUserId(google_user_id);
-      res.status(200).json(properties);
+      const accountLabel = account?.email ?? google_user_id;
+      res.status(200).json(
+        properties.map((p) => ({
+          propertyId:  p.property_id,
+          displayName: p.property_name ?? p.property_id,
+          accountName: accountLabel,
+          is_active:   p.is_active,
+        })),
+      );
     } catch (error: any) {
       logger.error(`Google getPropertiesByAccount failed: ${error.message}`);
       res.status(500).json({ error: error.message });
@@ -187,14 +206,15 @@ export class GoogleAuthController {
 
   /**
    * PATCH /google/auth/property
-   * Toggle is_active for a specific property.
-   * Body: { google_user_id, property_id, is_active: boolean }
+   * Upsert + toggle is_active for a specific property.
+   * Body: { google_user_id, property_id, property_name?: string, is_active?: boolean }
    */
   public updateProperty = async (req: Request, res: Response): Promise<void> => {
     try {
-      const { google_user_id, property_id, is_active } = req.body as {
+      const { google_user_id, property_id, property_name, is_active } = req.body as {
         google_user_id?: string;
         property_id?: string;
+        property_name?: string;
         is_active?: boolean;
       };
 
@@ -209,13 +229,35 @@ export class GoogleAuthController {
         return;
       }
 
-      // If is_active is explicitly provided, use it; otherwise default to true (backward compat)
+      // Upsert the property (creates if not present, keeps is_active logic)
+      await GoogleAuthRepository.upsertProperty({
+        google_user_id,
+        property_id,
+        property_name,
+      });
+
+      // If is_active is explicitly provided, apply it; otherwise default to true (backward compat)
       const activeValue = typeof is_active === 'boolean' ? is_active : true;
       await GoogleAuthRepository.setPropertyActive(google_user_id, property_id, activeValue);
 
       res.status(200).json({ success: true });
     } catch (error: any) {
       logger.error(`Google updateProperty failed: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
+  };
+
+  /**
+   * POST /google/auth/refresh-all
+   * Refreshes tokens for all GA4 accounts expiring within the next hour.
+   * Intended for cron use or manual triggering.
+   */
+  public refreshAll = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const result = await this.authService.refreshAllExpiring();
+      res.status(200).json(result);
+    } catch (error: any) {
+      logger.error(`Google refreshAll failed: ${error.message}`);
       res.status(500).json({ error: error.message });
     }
   };

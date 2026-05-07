@@ -62,25 +62,32 @@ export class TiktokAuthService {
     return `${AUTHORIZE_URL}?${params.toString()}`;
   }
 
-  async exchangeCodeForToken(code: string, client?: string): Promise<TiktokTokenResponse> {
+  async exchangeCodeForToken(code: string, client?: string, skipRedirectUri = false): Promise<TiktokTokenResponse> {
     this.assertCredentials();
-    const body = new URLSearchParams({
-      client_key: config.TIKTOK_CLIENT_KEY as string,
+    const params: Record<string, string> = {
+      client_key:    config.TIKTOK_CLIENT_KEY as string,
       client_secret: config.TIKTOK_CLIENT_SECRET as string,
       code,
       grant_type: 'authorization_code',
+      // redirect_uri is ALWAYS required by TikTok v2, including QR code flow.
+      // The skipRedirectUri flag is kept for backward compatibility but is no longer used.
       redirect_uri: config.TIKTOK_REDIRECT_URI as string,
-    });
+    };
+    const body = new URLSearchParams(params);
+
+    logger.debug(`[TikTok token exchange] body=${body.toString()}`);
 
     const response = await axios.post(TOKEN_URL, body.toString(), { headers: FORM_HEADERS });
-    
+
+    logger.debug(`[TikTok token exchange raw response] ${JSON.stringify(response.data)}`);
+
     // TikTok v2 sometimes wraps the response in a 'data' field
     let tokenData = response.data;
     if (tokenData.data && tokenData.data.access_token) {
       tokenData = tokenData.data;
     }
 
-    logger.debug(`TikTok Token Data processed: ${JSON.stringify(tokenData)}`);
+    logger.debug(`[TikTok token exchange] processed tokenData: ${JSON.stringify(tokenData)}`);
     this.ensureTokenResponse(tokenData);
 
     const tokens = tokenData as TiktokTokenResponse;
@@ -180,12 +187,19 @@ export class TiktokAuthService {
   async getQrCode(state: string): Promise<TiktokQrCodeResponse> {
     this.assertCredentials();
     const body = new URLSearchParams({
-      client_key: config.TIKTOK_CLIENT_KEY as string,
-      scope: config.TIKTOK_SCOPES,
+      client_key:   config.TIKTOK_CLIENT_KEY as string,
+      scope:        config.TIKTOK_SCOPES,
       state,
+      redirect_uri: config.TIKTOK_REDIRECT_URI as string,
     });
-    const response = await axios.post<TiktokQrCodeResponse>(QR_GET_URL, body.toString(), { headers: FORM_HEADERS });
-    return response.data;
+    const response = await axios.post(QR_GET_URL, body.toString(), { headers: FORM_HEADERS });
+
+    // TikTok v2 wraps response in { data: { scan_qrcode_url, token, ... }, error: { code, message } }
+    let qrData = response.data;
+    if (qrData.data && qrData.data.scan_qrcode_url) {
+      qrData = qrData.data;
+    }
+    return qrData as TiktokQrCodeResponse;
   }
 
   async checkQrCode(token: string): Promise<TiktokQrCheckResponse> {
@@ -195,19 +209,33 @@ export class TiktokAuthService {
       client_secret: config.TIKTOK_CLIENT_SECRET as string,
       token,
     });
-    const response = await axios.post<TiktokQrCheckResponse>(QR_CHECK_URL, body.toString(), { headers: FORM_HEADERS });
+    const response = await axios.post(QR_CHECK_URL, body.toString(), { headers: FORM_HEADERS });
 
-    // When confirmed, redirect_uri looks like "https://...?code=XYZ". Extract the code for the caller.
-    if (response.data.status === 'confirmed' && response.data.redirect_uri && !response.data.code) {
+    logger.debug(`[TikTok QR check raw] ${JSON.stringify(response.data)}`);
+
+    // TikTok v2 wraps response in { data: { status, ... }, error: { ... } }
+    let statusData = response.data;
+    if (statusData.data && typeof statusData.data.status === 'string') {
+      statusData = statusData.data;
+    }
+
+    // When confirmed, TikTok may embed the code inside redirect_uri as a query param.
+    // Extract it so the controller can exchange it for tokens.
+    if (statusData.status === 'confirmed' && statusData.redirect_uri && !statusData.code) {
       try {
-        const url = new URL(response.data.redirect_uri);
+        const url = new URL(statusData.redirect_uri);
         const code = url.searchParams.get('code');
-        if (code) response.data.code = code;
+        if (code) {
+          logger.debug(`[TikTok QR check] extracted code from redirect_uri`);
+          statusData.code = code;
+        }
       } catch {
         // redirect_uri is not a URL-parseable string — leave code undefined.
       }
     }
-    return response.data;
+
+    logger.debug(`[TikTok QR check] status=${statusData.status} has_code=${!!statusData.code} redirect_uri=${statusData.redirect_uri ?? 'none'}`);
+    return statusData as TiktokQrCheckResponse;
   }
 
   private ensureTokenResponse(data: Partial<TiktokTokenResponse> & { error?: string; error_description?: string }): void {

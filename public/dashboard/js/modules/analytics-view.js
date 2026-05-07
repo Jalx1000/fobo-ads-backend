@@ -285,23 +285,30 @@ export const AnalyticsView = {
             gaAccounts = [];
         }
 
-        // Poblar selector de propiedades
+        // Poblar selector de propiedades — una opción por cada propiedad activa de cada cuenta
+        const allProperties = gaAccounts.flatMap(a =>
+            (a.active_properties || []).map(p => ({
+                google_user_id: a.google_user_id,
+                client:         a.client ?? '',
+                email:          a.email || a.google_user_id,
+                property_id:    p.property_id,
+                property_name:  p.property_name || p.property_id,
+            }))
+        );
+
         if (gaAccounts.length === 0) {
             elProperty.innerHTML = '<option value="">Sin cuentas conectadas</option>';
         } else {
-            const accountsWithProperty = gaAccounts.filter(a => a.property_id);
-            const accountsWithout      = gaAccounts.filter(a => !a.property_id);
-
-            if (accountsWithProperty.length > 0) {
-                elProperty.innerHTML = accountsWithProperty.map(a =>
-                    `<option value="${a.google_user_id}" data-client="${a.client ?? ''}" data-property="${a.property_id}">${a.property_name || a.property_id} (${a.email || a.google_user_id})</option>`
+            if (allProperties.length > 0) {
+                elProperty.innerHTML = allProperties.map(p =>
+                    `<option value="${p.google_user_id}" data-client="${p.client}" data-property="${p.property_id}">${p.property_name} (${p.email})</option>`
                 ).join('');
             } else {
-                elProperty.innerHTML = '<option value="">Sin propiedad configurada</option>';
+                elProperty.innerHTML = '<option value="">Sin propiedades detectadas</option>';
             }
 
             // Advertir sobre cuentas sin propiedad
-            if (accountsWithout.length > 0 && accountsWithProperty.length === 0) {
+            if (allProperties.length === 0) {
                 showState('noproperty');
                 return;
             }

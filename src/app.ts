@@ -97,6 +97,7 @@ export const createApp = async (): Promise<Application> => {
   app.get('/google/auth', googleAuthController.login);
   app.get('/auth/google/analytics/callback', googleAuthController.callback);
   app.post('/google/auth/refresh', googleAuthController.refresh);
+  app.post('/google/auth/refresh-all', googleAuthController.refreshAll);
   app.delete('/google/auth/revoke', googleAuthController.revoke);
   app.patch('/google/auth/property', googleAuthController.updateProperty);
   app.get('/google/accounts', googleAuthController.getAccounts);

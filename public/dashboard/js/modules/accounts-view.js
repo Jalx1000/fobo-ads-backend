@@ -86,17 +86,17 @@ export class AccountsView {
             if (gaRes.ok) {
                 const gaData = await gaRes.json();
                 gaAccounts = (Array.isArray(gaData) ? gaData : []).map(ga => ({
-                    id:             ga.id,
-                    network:        'google_analytics',
-                    display_name:   ga.email || ga.google_user_id,
-                    external_id:    ga.google_user_id,
-                    google_user_id: ga.google_user_id,
-                    property_id:    ga.property_id || '',
-                    property_name:  ga.property_name || '',
-                    token_status:   ga.token_expiry && new Date(ga.token_expiry) > new Date() ? 'valid' : 'expired',
-                    expires_at:     ga.token_expiry,
-                    last_synced_at: ga.updated_at,
-                    brandId:        null,
+                    id:                     ga.id,
+                    network:                'google_analytics',
+                    display_name:           ga.email || ga.google_user_id,
+                    external_id:            ga.google_user_id,
+                    google_user_id:         ga.google_user_id,
+                    active_properties_count: ga.active_properties_count ?? 0,
+                    active_properties:      ga.active_properties ?? [],
+                    token_status:           ga.token_expiry && new Date(ga.token_expiry) > new Date() ? 'valid' : 'expired',
+                    expires_at:             ga.token_expiry,
+                    last_synced_at:         ga.updated_at,
+                    brandId:                null,
                 }));
             }
 
@@ -243,24 +243,25 @@ export class AccountsView {
                 <span class="text-[10px] text-gray-400 flex-shrink-0">${syncLabel}</span>
             </div>
 
-            <!-- Property ID para Google Analytics -->
+            <!-- Propiedades GA4 -->
             ${acc.network === 'google_analytics' ? `
-            <div class="flex items-center gap-2 pt-1">
-                <label class="text-[10px] font-bold text-gray-400 uppercase flex-shrink-0">Propiedad GA4</label>
-                <span class="text-xs font-mono text-gray-600 truncate flex-1">
-                    ${acc.property_name || acc.property_id || '<span class="text-gray-300 italic">Sin configurar</span>'}
-                </span>
-                <button onclick="AccountsView.openPropertySelector('${acc.id}', '${acc.google_user_id || acc.external_id}')"
-                        class="text-[10px] font-bold px-2 py-1 rounded-lg bg-orange-50 text-orange-600 hover:bg-orange-100 transition-all flex-shrink-0">
-                    ${acc.property_id ? 'Cambiar' : 'Seleccionar'}
-                </button>
+            <div class="pt-1 space-y-1">
+                <label class="text-[10px] font-bold text-gray-400 uppercase">Propiedades GA4</label>
+                ${acc.active_properties && acc.active_properties.length > 0
+                    ? acc.active_properties.map(p => `
+                        <div class="flex items-center gap-2 px-2 py-1 bg-orange-50 rounded-lg">
+                            <i class="fas fa-chart-line text-orange-400 text-[9px]"></i>
+                            <span class="text-xs font-semibold text-gray-700 truncate">${p.property_name || p.property_id}</span>
+                            <span class="text-[9px] font-mono text-gray-400 ml-auto">${p.property_id}</span>
+                        </div>`).join('')
+                    : '<p class="text-[10px] text-gray-300 italic">Sin propiedades detectadas</p>'
+                }
             </div>
-            <p class="text-[10px] text-gray-400 leading-tight">La propiedad define qué sitio web se sincroniza en la pestaña Analytics.</p>
             ` : ''}
 
             <!-- Acciones -->
             <div class="flex gap-2 flex-wrap">
-                <button onclick="AccountsView.syncAccount('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}', '${acc.property_id ?? ''}', this)"
+                <button onclick="AccountsView.syncAccount('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}', '${acc.client ?? ''}', this)"
                         class="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 transition-all">
                     <i class="fas fa-sync-alt text-[9px]"></i> Sync
                 </button>
@@ -661,7 +662,7 @@ export class AccountsView {
                 </div>
                 <div class="p-6 text-center space-y-4">
                     <div class="inline-block p-3 bg-white border-2 border-gray-200 rounded-2xl">
-                        <img src="${data.scan_qrcode_url}" class="w-48 h-48 object-contain" onerror="this.src=''">
+                        <img src="https://api.qrserver.com/v1/create-qr-code/?size=192x192&data=${encodeURIComponent(data.scan_qrcode_url)}" class="w-48 h-48 object-contain" onerror="this.parentElement.innerHTML='<p class=\'text-xs text-red-400\'>Error generando QR</p>'">
                     </div>
                     <p class="text-xs text-gray-400" id="qrStatus">Esperando escaneo...</p>
                 </div>
@@ -677,6 +678,11 @@ export class AccountsView {
                     const el = document.getElementById('qrStatus');
                     if (!el) { clearInterval(window._qrInterval); return; }
 
+                    if (!r.ok) {
+                        clearInterval(window._qrInterval);
+                        if (el) el.textContent = `❌ Error verificando QR (${r.status}). Cierra y vuelve a intentar.`;
+                        return;
+                    }
                     if (s.status === 'scanned')    el.textContent = '✅ Código escaneado, confirma en TikTok...';
                     if (s.status === 'expired')  { clearInterval(window._qrInterval); el.textContent = '❌ QR expirado, cierra y vuelve a intentar.'; }
                     if (s.status === 'confirmed') {

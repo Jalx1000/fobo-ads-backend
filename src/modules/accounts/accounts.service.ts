@@ -168,6 +168,12 @@ export class AccountsService {
   }
 
   async delete(id: string) {
+    // TikTok Login Kit accounts use open_id as id (not a SocialAccount UUID)
+    const tiktokAccount = await prisma.tiktokAccount.findUnique({ where: { open_id: id } });
+    if (tiktokAccount) {
+      return prisma.tiktokAccount.delete({ where: { open_id: id } });
+    }
+
     // Eliminar también los hijos (Instagram vinculado al Facebook)
     await SocialAccountRepository.findAll().then(async (all) => {
       const children = all.filter(a => a.parent_account_id === id);

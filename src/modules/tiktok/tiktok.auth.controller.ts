@@ -135,19 +135,18 @@ export class TiktokAuthController {
 
   public qrStart = async (_req: Request, res: Response): Promise<void> => {
     try {
-      const state = crypto.randomBytes(16).toString('hex');
+      const state  = crypto.randomBytes(16).toString('hex');
       const ticket = crypto.randomBytes(16).toString('hex');
-      
+
       const qr = await this.authService.getQrCode(state);
-      
-      // Documentation requirement: Replace 'tobefilled' with the actual client_ticket
+
+      // TikTok returns client_ticket=tobefilled — replace with our own ticket for integrity check
       qr.scan_qrcode_url = qr.scan_qrcode_url.replace('client_ticket=tobefilled', `client_ticket=${ticket}`);
 
       res.setHeader(
         'Set-Cookie',
         `${TICKET_COOKIE}=${ticket}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE_S}`,
       );
-      
       res.status(200).json({ ...qr, state });
     } catch (error: any) {
       this.sendOauthError(res, error, 'qrStart');
@@ -173,16 +172,31 @@ export class TiktokAuthController {
       }
 
       // When TikTok confirms the QR, immediately exchange the code for tokens.
-      if (status.status === 'confirmed' && status.code) {
-        const tokens = await this.authService.exchangeCodeForToken(status.code);
-        res.setHeader('Set-Cookie', `${TICKET_COOKIE}=; Path=/; HttpOnly; Max-Age=0`);
-        res.status(200).json({
-          status: 'confirmed',
-          open_id: tokens.open_id,
-          scope: tokens.scope,
-          expires_in: tokens.expires_in,
-          refresh_expires_in: tokens.refresh_expires_in,
-        });
+      if (status.status === 'confirmed') {
+        if (!status.code) {
+          logger.error(`[TikTok QR check] confirmed but no code — full status: ${JSON.stringify(status)}`);
+          res.status(500).json({ error: 'TikTok confirmed QR but returned no authorization code' });
+          return;
+        }
+        logger.debug(`[TikTok QR check] exchanging code for tokens...`);
+        try {
+          // redirect_uri is always sent — TikTok v2 requires it even in QR flow.
+          const tokens = await this.authService.exchangeCodeForToken(status.code, undefined);
+          res.setHeader('Set-Cookie', `${TICKET_COOKIE}=; Path=/; HttpOnly; Max-Age=0`);
+          res.status(200).json({
+            status: 'confirmed',
+            open_id: tokens.open_id,
+            scope: tokens.scope,
+            expires_in: tokens.expires_in,
+            refresh_expires_in: tokens.refresh_expires_in,
+          });
+        } catch (exchangeErr: any) {
+          logger.error(`[TikTok QR check] exchangeCodeForToken failed: ${exchangeErr.message}`);
+          if (exchangeErr.response) {
+            logger.error(`[TikTok QR check] TikTok HTTP ${exchangeErr.response.status}: ${JSON.stringify(exchangeErr.response.data)}`);
+          }
+          res.status(500).json({ error: `Token exchange failed: ${exchangeErr.message}` });
+        }
         return;
       }
 
