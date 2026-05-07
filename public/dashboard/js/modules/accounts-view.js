@@ -61,6 +61,13 @@ export class AccountsView {
             AccountsView.toast('✅ Cuenta de Google Analytics conectada correctamente', 'green');
             // Limpiar el query string sin recargar la página
             history.replaceState(null, '', window.location.pathname);
+        } else if (params.has('tiktok_business_connected')) {
+            const count = params.get('tiktok_business_connected') || '0';
+            AccountsView.toast(`✅ ${count} cuenta${count === '1' ? '' : 's'} de TikTok Ads conectada${count === '1' ? '' : 's'}`, 'green');
+            history.replaceState(null, '', window.location.pathname);
+        } else if (params.has('tiktok_business_error')) {
+            AccountsView.toast(`❌ ${params.get('tiktok_business_error')}`, 'red');
+            history.replaceState(null, '', window.location.pathname);
         } else if (params.has('google_error')) {
             const errMap = {
                 invalid_state:   'Error de seguridad: sesión inválida. Intenta de nuevo.',
@@ -269,7 +276,7 @@ export class AccountsView {
                         class="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 transition-all">
                     <i class="fas fa-sync-alt text-[9px]"></i> Sync
                 </button>
-                ${acc.token_status === 'expiring_soon' ? `
+                ${acc.token_status === 'expiring_soon' && acc.network !== 'tiktok_ads' ? `
                 <button onclick="AccountsView.refreshToken('${acc.id}', this)"
                         class="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-yellow-50 text-yellow-700 hover:bg-yellow-100 transition-all">
                     <i class="fas fa-key text-[9px]"></i> Renovar token
@@ -359,7 +366,15 @@ export class AccountsView {
                 const params = new URLSearchParams({ property_id: propertyId, start, end: today });
                 res = await fetch(`/google-metrics/sync?${params}`);
             } else {
-                res = await fetch(`/meta/sync/business?start=${start}&end=${today}`);
+                if (network === 'tiktok_ads') {
+                    res = await fetch('/tiktok-business/sync', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ accountId, start, end: today }),
+                    });
+                } else {
+                    res = await fetch(`/meta/sync/business?start=${start}&end=${today}`);
+                }
             }
             const data = await res.json();
             AccountsView.toast(res.ok ? '✅ Sincronizado' : `❌ ${data.error}`, res.ok ? 'green' : 'red');
@@ -740,7 +755,7 @@ export class AccountsView {
 
     static _startTikTokAdsOAuth() {
         AccountsView.closeModal('tiktokAdsModal');
-        window.location.href = '/tiktok/auth'; // Usamos la misma ruta de auth que tiktok normal por ahora
+        window.location.href = '/tiktok-business/auth';
     }
 
     // ── GOOGLE ANALYTICS MODAL ───────────────────────────────────────

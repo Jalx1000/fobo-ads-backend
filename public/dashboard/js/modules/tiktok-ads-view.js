@@ -3,6 +3,7 @@ import { ApiService } from './api.js';
 export const TiktokAdsView = {
     render: async () => `
         <div class="space-y-8">
+            <div id="tkAdsToast" class="hidden fixed top-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-semibold text-white"></div>
             <!-- Header section for TikTok Ads -->
             <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex flex-wrap gap-4 items-end justify-between">
                 <div class="flex items-center gap-4">
@@ -14,16 +15,28 @@ export const TiktokAdsView = {
                         <p class="text-xs font-bold text-gray-400 uppercase tracking-widest">Métricas de Campañas Publicitarias</p>
                     </div>
                 </div>
-                <div class="flex gap-3">
+                <div class="flex flex-wrap gap-3">
                     <div class="space-y-1">
                         <label class="text-[10px] uppercase font-bold text-gray-400">Cliente</label>
                         <select id="adsClientFilter" class="block w-48 px-3 py-2 border rounded-lg text-sm bg-gray-50 font-bold">
                             <option value="">Cargando clientes...</option>
                         </select>
                     </div>
-                    <a href="/tiktok/auth" class="bg-black text-white px-6 py-2 rounded-lg font-bold hover:bg-gray-800 transition flex items-center gap-2 self-end">
-                        <i class="fab fa-tiktok"></i>
-                        Conectar TikTok Ads
+                    <div class="space-y-1">
+                        <label class="text-[10px] uppercase font-bold text-gray-400">Inicio</label>
+                        <input id="tkAdsStartDate" type="date" class="block px-3 py-2 border rounded-lg text-sm bg-gray-50 font-bold">
+                    </div>
+                    <div class="space-y-1">
+                        <label class="text-[10px] uppercase font-bold text-gray-400">Fin</label>
+                        <input id="tkAdsEndDate" type="date" class="block px-3 py-2 border rounded-lg text-sm bg-gray-50 font-bold">
+                    </div>
+                    <button id="tkAdsSyncBtn" class="bg-black text-white px-5 py-2 rounded-lg font-bold hover:bg-gray-800 transition flex items-center gap-2 self-end">
+                        <i class="fas fa-sync-alt"></i>
+                        Sincronizar
+                    </button>
+                    <a href="/cuentas" data-link class="bg-gray-100 text-gray-700 px-5 py-2 rounded-lg font-bold hover:bg-gray-200 transition flex items-center gap-2 self-end">
+                        <i class="fas fa-plug"></i>
+                        Cuentas
                     </a>
                 </div>
             </div>
@@ -81,8 +94,27 @@ export const TiktokAdsView = {
     `,
     afterRender: async () => {
         const clientFilter = document.getElementById('adsClientFilter');
+        const startInput = document.getElementById('tkAdsStartDate');
+        const endInput = document.getElementById('tkAdsEndDate');
+        const syncBtn = document.getElementById('tkAdsSyncBtn');
         const tableBody = document.getElementById('tkAdsTableBody');
         const loadingState = document.getElementById('tkAdsLoadingState');
+        let accounts = [];
+
+        const today = new Date();
+        const start = new Date(Date.now() - 6 * 86400000);
+        endInput.value = today.toISOString().slice(0, 10);
+        startInput.value = start.toISOString().slice(0, 10);
+
+        const toast = (msg, color = 'gray') => {
+            const map = { green:'bg-green-500', red:'bg-red-500', gray:'bg-gray-600' };
+            const el = document.getElementById('tkAdsToast');
+            el.textContent = msg;
+            el.className = `fixed top-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-semibold text-white ${map[color] || map.gray}`;
+            el.classList.remove('hidden');
+            clearTimeout(window._tkAdsToastTimer);
+            window._tkAdsToastTimer = setTimeout(() => el.classList.add('hidden'), 4000);
+        };
 
         const loadMetrics = async () => {
             const client = clientFilter.value;
@@ -92,7 +124,13 @@ export const TiktokAdsView = {
             tableBody.innerHTML = '';
 
             try {
-                const params = { client, source: 'tiktok' };
+                const params = {
+                    client,
+                    source: 'tiktok',
+                    platform: 'ads',
+                    start: startInput.value,
+                    end: endInput.value,
+                };
                 const [summary, metrics] = await Promise.all([
                     ApiService.fetchSummary(params),
                     ApiService.fetchMetrics(params)
@@ -143,18 +181,64 @@ export const TiktokAdsView = {
             }
         };
 
-        // Load clients
+        const syncSelected = async () => {
+            const selected = accounts.find(a => a.brand && a.brand.name === clientFilter.value);
+            if (!selected) {
+                toast('Asigna una cuenta TikTok Ads a esta marca desde Cuentas', 'red');
+                return;
+            }
+            syncBtn.disabled = true;
+            syncBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sincronizando';
+            try {
+                const result = await ApiService.syncTiktokBusiness({
+                    accountId: selected.id,
+                    start: startInput.value,
+                    end: endInput.value,
+                });
+                toast(`✅ ${result.count} filas sincronizadas`, 'green');
+                await loadMetrics();
+            } catch (err) {
+                toast(`❌ ${err.message}`, 'red');
+            } finally {
+                syncBtn.disabled = false;
+                syncBtn.innerHTML = '<i class="fas fa-sync-alt"></i> Sincronizar';
+            }
+        };
+
+        // Load TikTok Ads accounts assigned to brands
         try {
-            const clients = await ApiService.fetchClients();
-            clientFilter.innerHTML = clients.map(c => `<option value="${c}">${c}</option>`).join('');
+            accounts = await ApiService.fetchTiktokBusinessAccounts();
+            const assigned = accounts.filter(a => a.brand);
+            const clients = [...new Set(assigned.map(a => a.brand.name))].sort();
+            clientFilter.innerHTML = clients.length
+                ? clients.map(c => `<option value="${c}">${c}</option>`).join('')
+                : '<option value="">Sin cuentas asignadas</option>';
+
             if (clients.length > 0) {
-                clientFilter.value = clients[0];
                 loadMetrics();
+            } else {
+                tableBody.innerHTML = `
+                    <tr>
+                        <td colspan="6" class="px-6 py-10 text-center text-gray-400 text-sm">
+                            Conecta y asigna una cuenta TikTok Ads desde Cuentas para ver metricas.
+                        </td>
+                    </tr>
+                `;
             }
         } catch (err) {
             console.error('Error loading clients for TikTok Ads:', err);
+            tableBody.innerHTML = `
+                <tr>
+                    <td colspan="6" class="px-6 py-10 text-center text-red-500 text-sm">
+                        Error cargando cuentas TikTok Ads: ${err.message}
+                    </td>
+                </tr>
+            `;
         }
 
         clientFilter.addEventListener('change', loadMetrics);
+        startInput.addEventListener('change', loadMetrics);
+        endInput.addEventListener('change', loadMetrics);
+        syncBtn.addEventListener('click', syncSelected);
     }
 };

@@ -47,6 +47,26 @@ export class ApiService {
         return res.json();
     }
 
+    static async fetchTiktokBusinessAccounts() {
+        const res = await fetch('/tiktok-business/accounts');
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async syncTiktokBusiness(params) {
+        const res = await fetch('/tiktok-business/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+        return data;
+    }
+
     static async fetchTiktokProfile(openId) {
         const res = await fetch(`/tiktok/profile?open_id=${openId}`);
         if (!res.ok) {

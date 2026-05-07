@@ -127,6 +127,30 @@ model SocialAccount {
   @@map("social_accounts")
 }
 
+model TiktokBusinessAccount {
+  id                 String    @id @default(uuid())
+  brandId            String?
+  advertiser_id      String    @unique
+  advertiser_name    String?
+  access_token       String    @db.Text
+  refresh_token      String?   @db.Text
+  token_type         String    @default("Bearer")
+  scope              String?
+  expires_at         DateTime?
+  refresh_expires_at DateTime?
+  needs_reconnect    Boolean   @default(false)
+  sync_enabled       Boolean   @default(true)
+  last_synced_at     DateTime?
+  connected_at       DateTime  @default(now())
+  updated_at         DateTime  @updatedAt @map("updated_at")
+
+  brand Brand? @relation("BrandTiktokBusinessAccounts", fields: [brandId], references: [id], onDelete: SetNull)
+
+  @@index([brandId])
+  @@index([needs_reconnect])
+  @@map("tiktok_business_accounts")
+}
+
 model Brand {
   id        String   @id @default(uuid())
   name      String   @unique
@@ -138,6 +162,7 @@ model Brand {
 
   metaAccounts   MetaAccount[]
   socialAccounts SocialAccount[] @relation("BrandSocialAccounts")
+  tiktokBusinessAccounts TiktokBusinessAccount[] @relation("BrandTiktokBusinessAccounts")
 
   @@map("brands")
 }

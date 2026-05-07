@@ -9,6 +9,8 @@ import { MetaBmController } from './modules/meta/meta.bm.controller';
 import { BrandsController } from './modules/meta/brands.controller';
 import { TiktokController } from './modules/tiktok/tiktok.controller';
 import { TiktokAuthController } from './modules/tiktok/tiktok.auth.controller';
+import { TiktokBusinessAuthController } from './modules/tiktok-business/tiktok-business.auth.controller';
+import { TiktokBusinessController } from './modules/tiktok-business/tiktok-business.controller';
 import { MetricsController } from './modules/metrics/metrics.controller';
 import { MetricsGeoController } from './modules/metrics/metrics.geo.controller';
 import { PostsController } from './modules/posts/posts.controller';
@@ -36,6 +38,8 @@ export const createApp = async (): Promise<Application> => {
   const brandsController = new BrandsController();
   const tiktokController = new TiktokController();
   const tiktokAuthController = new TiktokAuthController();
+  const tiktokBusinessAuthController = new TiktokBusinessAuthController();
+  const tiktokBusinessController = new TiktokBusinessController();
   const metricsController = new MetricsController();
   const metricsGeoController = new MetricsGeoController();
   const postsController = new PostsController();
@@ -85,9 +89,18 @@ export const createApp = async (): Promise<Application> => {
   app.get('/tiktok/auth/qr', tiktokAuthController.qrStart);
   app.get('/tiktok/auth/qr/check', tiktokAuthController.qrCheck);
 
-  // TikTok Ads (Marketing API)
-  app.get('/tiktok/sync', tiktokController.getMetrics);
+  // TikTok Ads legacy sync disabled: use the SDK-backed /tiktok-business/sync flow.
+  app.get('/tiktok/sync', (_req, res) => {
+    res.status(410).json({ error: 'TikTok Ads legacy sync is disabled. Use POST /tiktok-business/sync.' });
+  });
   app.get('/tiktok/ads/top', tiktokController.getTopAds);
+
+  // TikTok Business API SDK (TikTok Ads)
+  app.get('/tiktok-business/auth', tiktokBusinessAuthController.login);
+  app.get('/auth/tiktok-account-holder/callback', tiktokBusinessAuthController.callback);
+  app.get('/tiktok-business/accounts', tiktokBusinessController.accounts);
+  app.post('/tiktok-business/sync', tiktokBusinessController.sync);
+  app.post('/tiktok-business/cron/daily', tiktokBusinessController.cronDaily);
 
   // TikTok Cron (sync diaria de perfiles vinculados)
   app.post('/tiktok/cron/daily', tiktokController.runDailyCron);

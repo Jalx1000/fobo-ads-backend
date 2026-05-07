@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { Prisma } from '@prisma/client';
 import { config } from '../../core/config/env.config';
 import { logger } from '../../core/utils/logger';
 import { SocialAccountRepository } from './accounts.repository';
@@ -71,7 +72,59 @@ export class AccountsService {
       });
     }
 
-    return [...socialFormatted, ...tiktokFormatted];
+    // TikTok Ads Business accounts (tabla dedicada)
+    let tiktokAdsFormatted: any[] = [];
+    if (!filters?.network || filters.network === 'tiktok_ads') {
+      const brandFilter = filters?.brandId
+        ? Prisma.sql`WHERE tba."brandId" = ${filters.brandId}`
+        : Prisma.empty;
+      const tiktokAdsAccounts = await prisma.$queryRaw<any[]>`
+        SELECT
+          tba.*,
+          b.id AS brand_id,
+          b.name AS brand_name,
+          b.slug AS brand_slug,
+          b.agency AS brand_agency
+        FROM "tiktok_business_accounts" tba
+        LEFT JOIN "brands" b ON b.id = tba."brandId"
+        ${brandFilter}
+        ORDER BY b.name ASC NULLS LAST, tba."advertiser_name" ASC
+      `;
+
+      tiktokAdsFormatted = tiktokAdsAccounts.map(acc => ({
+        id: acc.id,
+        brandId: acc.brandId,
+        network: 'tiktok_ads',
+        external_id: acc.advertiser_id,
+        display_name: acc.advertiser_name || acc.advertiser_id,
+        username: undefined,
+        avatar_url: null,
+        parent_account_id: null,
+        ad_account_id: acc.advertiser_id,
+        ad_account_name: acc.advertiser_name || acc.advertiser_id,
+        access_token: acc.access_token,
+        refresh_token: acc.refresh_token,
+        token_type: acc.token_type,
+        scope: acc.scope,
+        expires_at: acc.expires_at,
+        refresh_expires_at: acc.refresh_expires_at,
+        source: 'tiktok_business_oauth',
+        needs_reconnect: acc.needs_reconnect,
+        sync_enabled: acc.sync_enabled,
+        last_synced_at: acc.last_synced_at,
+        connected_at: acc.connected_at,
+        updated_at: acc.updated_at,
+        brand: acc.brand_id ? {
+          id: acc.brand_id,
+          name: acc.brand_name,
+          slug: acc.brand_slug,
+          agency: acc.brand_agency,
+        } : null,
+        token_status: calcTokenStatus(acc),
+      }));
+    }
+
+    return [...socialFormatted, ...tiktokFormatted, ...tiktokAdsFormatted];
   }
 
   /**
@@ -154,10 +207,30 @@ export class AccountsService {
   }
 
   async assign(id: string, brandId: string) {
+    const tiktokBusinessAccount = await prisma.$queryRaw<any[]>`
+      SELECT id FROM "tiktok_business_accounts" WHERE id = ${id} LIMIT 1
+    `;
+    if (tiktokBusinessAccount.length > 0) {
+      return prisma.$executeRaw`
+        UPDATE "tiktok_business_accounts"
+        SET "brandId" = ${brandId}, "updated_at" = NOW()
+        WHERE id = ${id}
+      `;
+    }
     return SocialAccountRepository.assign(id, brandId);
   }
 
   async unassign(id: string) {
+    const tiktokBusinessAccount = await prisma.$queryRaw<any[]>`
+      SELECT id FROM "tiktok_business_accounts" WHERE id = ${id} LIMIT 1
+    `;
+    if (tiktokBusinessAccount.length > 0) {
+      return prisma.$executeRaw`
+        UPDATE "tiktok_business_accounts"
+        SET "brandId" = NULL, "updated_at" = NOW()
+        WHERE id = ${id}
+      `;
+    }
     return SocialAccountRepository.unassign(id);
   }
 
@@ -168,6 +241,16 @@ export class AccountsService {
   }
 
   async delete(id: string) {
+    const tiktokBusinessAccount = await prisma.$queryRaw<any[]>`
+      SELECT id FROM "tiktok_business_accounts" WHERE id = ${id} LIMIT 1
+    `;
+    if (tiktokBusinessAccount.length > 0) {
+      return prisma.$executeRaw`
+        DELETE FROM "tiktok_business_accounts"
+        WHERE id = ${id}
+      `;
+    }
+
     // TikTok Login Kit accounts use open_id as id (not a SocialAccount UUID)
     const tiktokAccount = await prisma.tiktokAccount.findUnique({ where: { open_id: id } });
     if (tiktokAccount) {
