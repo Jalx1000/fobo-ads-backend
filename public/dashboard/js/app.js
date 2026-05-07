@@ -89,61 +89,8 @@ class App {
     }
 
     async loadPosts() {
-        const clientSelect = document.getElementById('clientFilter');
-        const startInput = document.getElementById('postStartDate');
-        if (!clientSelect || !startInput) return;
-
-        const params = {
-            client: clientSelect.value,
-            start: startInput.value,
-            end: document.getElementById('postEndDate').value,
-            source: document.getElementById('postSource').value
-        };
-
-        try {
-            const posts = await ApiService.fetchPosts(params);
-            document.getElementById('postsCount').innerText = `${posts.length} publicaciones`;
-            this.renderPosts(posts);
-        } catch (err) {
-            console.error('Error loading posts:', err);
-        }
-    }
-
-    renderPosts(posts) {
-        const grid = document.getElementById('postsGrid');
-        if (!grid) return;
-        
-        grid.innerHTML = posts.map(p => {
-            const date = new Date(p.published_at).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
-            
-            return `
-                <a href="${p.permalink || '#'}" target="_blank" class="card flex flex-col gap-4 hover:shadow-lg transition-shadow p-2 bg-white rounded-lg no-underline block">
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-2">
-                            <div class="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs">
-                                <i class="fab fa-${p.source}"></i>
-                            </div>
-                            <span class="text-xs font-bold text-gray-800">${p.author || 'Sin autor'}</span>
-                        </div>
-                        <span class="text-[10px] text-gray-400 font-bold uppercase">${date}</span>
-                    </div>
-                    <p class="text-xs text-gray-600 line-clamp-2 leading-relaxed">${p.content || ''}</p>
-                    <div class="aspect-square bg-gray-50 rounded-lg overflow-hidden border">
-                        <img src="${p.image_url}" class="w-full h-full object-cover" onerror="this.src='https://via.placeholder.com/300?text=Post'">
-                    </div>
-                    <div class="grid grid-cols-2 gap-4 pt-2 border-t">
-                        <div class="text-center">
-                            <div class="text-[9px] text-gray-400 font-bold uppercase">Engagement</div>
-                            <div class="text-sm font-bold text-gray-800">${(p.engagements || 0).toLocaleString()}</div>
-                        </div>
-                        <div class="text-center">
-                            <div class="text-[9px] text-gray-400 font-bold uppercase">Vistas</div>
-                            <div class="text-sm font-bold text-gray-800">${(p.impressions || 0).toLocaleString()}</div>
-                        </div>
-                    </div>
-                </a>
-            `;
-        }).join('');
+        // Delegates to PostsView pagination logic
+        if (window.PostsView) window.PostsView._resetAndLoad();
     }
 
     renderCharts(metrics, organic) {

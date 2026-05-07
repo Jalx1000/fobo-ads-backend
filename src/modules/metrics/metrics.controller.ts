@@ -92,7 +92,12 @@ export class MetricsController {
 
   public getPosts = async (req: Request, res: Response): Promise<void> => {
     try {
-      const { client, source, type, status, start, end } = req.query;
+      const { client, source, type, status, start, end, page, limit } = req.query;
+
+      if (!client) {
+        res.status(400).json({ error: 'El parámetro client es obligatorio' });
+        return;
+      }
 
       const filters = {
         client: client as string,
@@ -101,6 +106,8 @@ export class MetricsController {
         status: status as string,
         startDate: start as string,
         endDate: end as string,
+        page: page ? parseInt(page as string, 10) : 1,
+        limit: limit ? parseInt(limit as string, 10) : 20,
       };
 
       const result = await this.metricsService.getPosts(filters);

@@ -119,9 +119,14 @@ export class MetricsRepository {
     status?: string;
     startDate?: string;
     endDate?: string;
+    page?: number;
+    limit?: number;
   }) {
     try {
       const { client, source, type, status, startDate, endDate } = filters;
+      const page = Math.max(1, filters.page ?? 1);
+      const limit = Math.min(100, Math.max(1, filters.limit ?? 20));
+      const skip = (page - 1) * limit;
 
       const where: any = { client };
 
@@ -137,12 +142,23 @@ export class MetricsRepository {
 
       logger.debug('Fetching posts with filters:', where);
 
-      return await prisma.post.findMany({
-        where,
-        orderBy: {
-          published_at: 'desc',
-        },
-      });
+      const [data, total] = await Promise.all([
+        prisma.post.findMany({
+          where,
+          orderBy: { published_at: 'desc' },
+          skip,
+          take: limit,
+        }),
+        prisma.post.count({ where }),
+      ]);
+
+      return {
+        data,
+        total,
+        page,
+        limit,
+        hasMore: skip + data.length < total,
+      };
     } catch (error: any) {
       logger.error(`Error fetching posts from database: ${error.message}`);
       throw error;

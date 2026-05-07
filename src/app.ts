@@ -10,6 +10,7 @@ import { BrandsController } from './modules/meta/brands.controller';
 import { TiktokController } from './modules/tiktok/tiktok.controller';
 import { TiktokAuthController } from './modules/tiktok/tiktok.auth.controller';
 import { MetricsController } from './modules/metrics/metrics.controller';
+import { MetricsGeoController } from './modules/metrics/metrics.geo.controller';
 import { PostsController } from './modules/posts/posts.controller';
 import { GoogleAuthController } from './modules/google/google.auth.controller';
 import { GoogleMetricsController } from './modules/google-metrics/google-metrics.controller';
@@ -36,6 +37,7 @@ export const createApp = async (): Promise<Application> => {
   const tiktokController = new TiktokController();
   const tiktokAuthController = new TiktokAuthController();
   const metricsController = new MetricsController();
+  const metricsGeoController = new MetricsGeoController();
   const postsController = new PostsController();
 
   // Accounts (Social Accounts unificado)
@@ -110,6 +112,8 @@ export const createApp = async (): Promise<Application> => {
   app.get('/google-metrics/summary', googleMetricsController.getSummary);
   app.get('/google-metrics/sources', googleMetricsController.getSources);
   app.get('/google-metrics/sync',    googleMetricsController.sync);
+  app.get('/google-metrics/geo',     googleMetricsController.getGeoMetrics);
+  app.get('/google-metrics/devices', googleMetricsController.getDeviceMetrics);
 
   // Meta Cron
   app.post('/meta/cron/daily', metaController.cronDaily);
@@ -121,6 +125,8 @@ export const createApp = async (): Promise<Application> => {
   app.get('/metrics/summary', metricsController.getSummary);
   app.get('/metrics/organic', metricsController.getOrganicMetrics);
   app.get('/metrics/posts', metricsController.getPosts);
+  app.get('/metrics/geo', metricsGeoController.getByCountry);
+  app.get('/metrics/devices', metricsGeoController.getByDevice);
 
   // --- SPA ROUTING HANDLER ---
   // Servir el Dashboard para cualquier ruta que no sea de API

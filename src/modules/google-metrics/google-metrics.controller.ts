@@ -44,6 +44,58 @@ export class GoogleMetricsController {
     }
   };
 
+  public getGeoMetrics = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const property_id = typeof req.query.property_id === 'string' ? req.query.property_id : undefined;
+      if (!property_id) {
+        res.status(400).json({ error: 'Missing required query param: property_id' });
+        return;
+      }
+      const today = new Date();
+      const thirtyDaysAgo = new Date(today);
+      thirtyDaysAgo.setDate(today.getDate() - 30);
+      const fmt = (d: Date) => d.toISOString().slice(0, 10);
+      const start = typeof req.query.start === 'string' ? req.query.start : fmt(thirtyDaysAgo);
+      const end   = typeof req.query.end   === 'string' ? req.query.end   : fmt(today);
+
+      const data = await this.service.getGeoMetrics(property_id, start, end);
+      res.status(200).json(data);
+    } catch (err: any) {
+      logger.error(`[google-metrics] getGeoMetrics failed: ${err.message}`);
+      res.status(err.status === 403 ? 403 : err.status === 404 ? 404 : 500).json({
+        error: err.message,
+        reason: err.reason ?? null,
+        google_error: err.apiBody?.error ?? null,
+      });
+    }
+  };
+
+  public getDeviceMetrics = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const property_id = typeof req.query.property_id === 'string' ? req.query.property_id : undefined;
+      if (!property_id) {
+        res.status(400).json({ error: 'Missing required query param: property_id' });
+        return;
+      }
+      const today = new Date();
+      const thirtyDaysAgo = new Date(today);
+      thirtyDaysAgo.setDate(today.getDate() - 30);
+      const fmt = (d: Date) => d.toISOString().slice(0, 10);
+      const start = typeof req.query.start === 'string' ? req.query.start : fmt(thirtyDaysAgo);
+      const end   = typeof req.query.end   === 'string' ? req.query.end   : fmt(today);
+
+      const data = await this.service.getDeviceMetrics(property_id, start, end);
+      res.status(200).json(data);
+    } catch (err: any) {
+      logger.error(`[google-metrics] getDeviceMetrics failed: ${err.message}`);
+      res.status(err.status === 403 ? 403 : err.status === 404 ? 404 : 500).json({
+        error: err.message,
+        reason: err.reason ?? null,
+        google_error: err.apiBody?.error ?? null,
+      });
+    }
+  };
+
   public sync = async (req: Request, res: Response): Promise<void> => {
     try {
       const google_user_id = typeof req.query.google_user_id === 'string' ? req.query.google_user_id : undefined;

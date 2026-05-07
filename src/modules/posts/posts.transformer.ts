@@ -9,6 +9,11 @@ export class PostsTransformer {
     // "Vistas" para Facebook es post_impressions, o video_views si es video
     const totalViews = post.type === 'video' ? Number(videoViews) : Number(impressions);
 
+    const likes = post.reactions?.summary?.total_count || 0;
+    const comments = post.comments?.summary?.total_count || 0;
+    const shares = post.shares?.count || 0;
+    const engagements = likes + comments + shares + Number(engagedUsers);
+
     return {
       external_id: post.id,
       source: 'facebook',
@@ -25,9 +30,12 @@ export class PostsTransformer {
       published_at: new Date(post.created_time),
       impressions: totalViews, // Mapeado como 'Vistas'
       reach: Number(reach),      // Mapeado como 'Alcance'
-      engagements: Number(engagedUsers), // Mapeado como 'Engagements'
+      engagements: engagements,
+      likes: likes,
+      comments: comments,
+      shares: shares,
       clicks: Number(clicks),
-      engagement_rate: totalViews > 0 ? (Number(engagedUsers) / totalViews) * 100 : 0 // 'Tasa part.'
+      engagement_rate: totalViews > 0 ? (engagements / totalViews) * 100 : 0 // 'Tasa part.'
     };
   }
 
@@ -39,6 +47,10 @@ export class PostsTransformer {
 
     // "Vistas" para Instagram es impressions, o video_views si es video/reel
     const totalViews = (media.media_type === 'VIDEO' || media.media_type === 'REELS') ? Number(videoViews) : Number(impressions);
+
+    const likes = media.like_count || 0;
+    const ig_comments = media.comments_count || 0;
+    const engagements = Number(engagement) || (likes + ig_comments);
 
     return {
       external_id: media.id,
@@ -56,9 +68,12 @@ export class PostsTransformer {
       published_at: new Date(media.timestamp),
       impressions: totalViews, // Mapeado como 'Vistas'
       reach: Number(reach),      // Mapeado como 'Alcance'
-      engagements: Number(engagement),  // Mapeado como 'Engagements'
+      engagements: engagements,
+      likes: likes,
+      comments: ig_comments,
+      shares: 0,
       clicks: 0,
-      engagement_rate: totalViews > 0 ? (Number(engagement) / totalViews) * 100 : 0 // 'Tasa part.'
+      engagement_rate: totalViews > 0 ? (engagements / totalViews) * 100 : 0 // 'Tasa part.'
     };
   }
 }

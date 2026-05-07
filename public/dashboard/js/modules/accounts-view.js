@@ -355,7 +355,7 @@ export class AccountsView {
                 const params = new URLSearchParams({ property_id: propertyId, start, end: today });
                 res = await fetch(`/google-metrics/sync?${params}`);
             } else {
-                res = await fetch(`/meta/sync?brandId=${accountId}&start=${start}&end=${today}`);
+                res = await fetch(`/posts/sync?start=${start}&end=${today}`);
             }
             const data = await res.json();
             AccountsView.toast(res.ok ? '✅ Sincronizado' : `❌ ${data.error}`, res.ok ? 'green' : 'red');

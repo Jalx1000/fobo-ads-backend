@@ -11,7 +11,12 @@ export class PostsController {
 
   public syncPosts = async (req: Request, res: Response): Promise<void> => {
     try {
-      const result = await this.postsService.syncPosts();
+      const { start, end, client } = req.query;
+      const result = await this.postsService.syncPosts(
+        start  as string | undefined,
+        end    as string | undefined,
+        client as string | undefined,
+      );
       res.status(200).json(result);
     } catch (error: any) {
       logger.error(`Error in PostsController.syncPosts: ${error.message}`);

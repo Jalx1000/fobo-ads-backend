@@ -141,6 +141,123 @@ export class GoogleMetricsService {
     return { synced: totalSynced, properties: results };
   }
 
+  async getGeoMetrics(
+    propertyId: string,
+    start: string,
+    end: string,
+  ): Promise<Array<{ country: string; country_iso: string; sessions: number; active_users: number; screen_page_views: number; key_events: number }>> {
+    const prop = await GoogleAuthRepository.findPropertyByPropertyId(propertyId);
+    if (!prop) {
+      throw Object.assign(new Error(`No Google account linked to property_id=${propertyId}`), { status: 404 });
+    }
+    const account = prop.account;
+    const accessToken = await this.authService.getValidAccessToken(account.google_user_id);
+    const url = `${GA4_API_BASE}/${prop.property_id}:runReport`;
+    const requestBody = {
+      dateRanges: [{ startDate: start, endDate: end }],
+      dimensions: [{ name: 'country' }, { name: 'countryId' }],
+      metrics: [
+        { name: 'sessions' },
+        { name: 'activeUsers' },
+        { name: 'screenPageViews' },
+        { name: 'keyEvents' },
+      ],
+    };
+
+    logger.debug(`[google-metrics geo] POST ${url} property=${prop.property_id} range=${start}..${end}`);
+
+    try {
+      const response = await axios.post(url, requestBody, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+
+      const rows: any[] = response.data?.rows ?? [];
+      return rows.map((row: any) => ({
+        country:           row.dimensionValues[0].value,
+        country_iso:       row.dimensionValues[1].value,
+        sessions:          Number(row.metricValues[0].value),
+        active_users:      Number(row.metricValues[1].value),
+        screen_page_views: Number(row.metricValues[2].value),
+        key_events:        Number(row.metricValues[3].value),
+      }));
+    } catch (err: any) {
+      const status     = err.response?.status;
+      const apiBody    = err.response?.data;
+      const apiMessage = apiBody?.error?.message;
+      const apiReason  = apiBody?.error?.details?.[0]?.reason;
+      logger.error(
+        `[google-metrics geo] FAILED google_user_id=${account.google_user_id} ` +
+        `property=${prop.property_id} status=${status ?? 'n/a'} ` +
+        `reason=${apiReason ?? 'n/a'} message="${apiMessage ?? err.message}"`,
+      );
+      if (apiBody) {
+        logger.error(`[google-metrics geo] Full error body: ${JSON.stringify(apiBody)}`);
+      }
+      const wrapped: any = new Error(apiMessage ?? err.message);
+      wrapped.status  = status;
+      wrapped.reason  = apiReason;
+      wrapped.apiBody = apiBody;
+      throw wrapped;
+    }
+  }
+
+  async getDeviceMetrics(
+    propertyId: string,
+    start: string,
+    end: string,
+  ): Promise<Array<{ device: string; sessions: number; active_users: number; screen_page_views: number }>> {
+    const prop = await GoogleAuthRepository.findPropertyByPropertyId(propertyId);
+    if (!prop) {
+      throw Object.assign(new Error(`No Google account linked to property_id=${propertyId}`), { status: 404 });
+    }
+    const account = prop.account;
+    const accessToken = await this.authService.getValidAccessToken(account.google_user_id);
+    const url = `${GA4_API_BASE}/${prop.property_id}:runReport`;
+    const requestBody = {
+      dateRanges: [{ startDate: start, endDate: end }],
+      dimensions: [{ name: 'deviceCategory' }],
+      metrics: [
+        { name: 'sessions' },
+        { name: 'activeUsers' },
+        { name: 'screenPageViews' },
+      ],
+    };
+
+    logger.debug(`[google-metrics devices] POST ${url} property=${prop.property_id} range=${start}..${end}`);
+
+    try {
+      const response = await axios.post(url, requestBody, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+
+      const rows: any[] = response.data?.rows ?? [];
+      return rows.map((row: any) => ({
+        device:            row.dimensionValues[0].value,
+        sessions:          Number(row.metricValues[0].value),
+        active_users:      Number(row.metricValues[1].value),
+        screen_page_views: Number(row.metricValues[2].value),
+      }));
+    } catch (err: any) {
+      const status     = err.response?.status;
+      const apiBody    = err.response?.data;
+      const apiMessage = apiBody?.error?.message;
+      const apiReason  = apiBody?.error?.details?.[0]?.reason;
+      logger.error(
+        `[google-metrics devices] FAILED google_user_id=${account.google_user_id} ` +
+        `property=${prop.property_id} status=${status ?? 'n/a'} ` +
+        `reason=${apiReason ?? 'n/a'} message="${apiMessage ?? err.message}"`,
+      );
+      if (apiBody) {
+        logger.error(`[google-metrics devices] Full error body: ${JSON.stringify(apiBody)}`);
+      }
+      const wrapped: any = new Error(apiMessage ?? err.message);
+      wrapped.status  = status;
+      wrapped.reason  = apiReason;
+      wrapped.apiBody = apiBody;
+      throw wrapped;
+    }
+  }
+
   getMetrics(filters: GoogleMetricsFilters) {
     return GoogleMetricsRepository.getMetrics(filters);
   }

@@ -1,0 +1,1 @@
+- [Feature 09: Geo Heatmap + Device Filter](project_geo_device_feature.md) — tabla MetricGeo, ETL Meta geo breakdown, endpoints /metrics/geo y /metrics/devices, vista /metrics en frontend

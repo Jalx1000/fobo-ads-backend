@@ -1,6 +1,46 @@
 import { Prisma } from '@prisma/client';
 
+/** Normaliza los device_platform que devuelve Meta a valores canónicos de FOBO. */
+function normalizeDevice(raw: string | undefined): string {
+  if (!raw) return 'unknown';
+  const v = raw.toLowerCase();
+  if (v === 'desktop') return 'desktop';
+  if (v === 'connected_tv') return 'connected_tv';
+  if (v.startsWith('mobile')) return 'mobile';
+  return 'unknown';
+}
+
 export class MetaTransformer {
+  /**
+   * Transforma insights geo (breakdown country+device_platform) al formato MetricGeo.
+   */
+  static transformGeoInsights(
+    data: any[],
+    clientName: string,
+  ): Array<{
+    source: string;
+    client: string;
+    date: string;
+    country: string;
+    device_platform: string;
+    impressions: number;
+    reach: number;
+    clicks: number;
+    spend: number;
+  }> {
+    return data.map((item) => ({
+      source: 'meta',
+      client: clientName,
+      date: item.date_start || item.date_stop || '',
+      country: (item.country || '').toUpperCase(),
+      device_platform: normalizeDevice(item.device_platform),
+      impressions: Number(item.impressions) || 0,
+      reach: Number(item.reach) || 0,
+      clicks: Number(item.clicks) || 0,
+      spend: Number(item.spend) || 0,
+    }));
+  }
+
   /**
    * Transforma insights de anuncios de Meta al formato unificado de FOBO
    */

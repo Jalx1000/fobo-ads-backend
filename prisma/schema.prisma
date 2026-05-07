@@ -223,6 +223,24 @@ model GoogleAnalyticsMetric {
   @@map("google_analytics_metrics")
 }
 
+model MetricGeo {
+  id              String   @id @default(uuid())
+  source          String   // 'meta', 'tiktok'
+  client          String
+  date            String   // 'YYYY-MM-DD'
+  country         String   // ISO 3166-1 alpha-2, e.g. 'MX', 'US'. Empty string si Meta no reporta.
+  device_platform String   @default("all") // 'mobile', 'desktop', 'connected_tv', 'unknown', 'all'
+  impressions     Int      @default(0)
+  reach           Int      @default(0)
+  clicks          Int      @default(0)
+  spend           Float    @default(0)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([source, client, date, country, device_platform], name: "metric_geo_unique")
+  @@index([client, date])
+  @@map("metric_geo")
+}
+
 model Post {
   id              String   @id @default(uuid())
   external_id     String   @unique // ID en Meta/TikTok
@@ -243,6 +261,9 @@ model Post {
   impressions     Int      @default(0)
   reach           Int      @default(0)
   engagements     Int      @default(0)
+  likes           Int      @default(0)
+  comments        Int      @default(0)
+  shares          Int      @default(0)
   clicks          Int      @default(0)
   engagement_rate Float    @default(0)
 

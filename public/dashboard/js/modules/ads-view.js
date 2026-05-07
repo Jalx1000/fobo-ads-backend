@@ -1,3 +1,5 @@
+import { ApiService } from './api.js';
+
 const fmt = {
   usd: v => `$${(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`,
   num: v => (v||0).toLocaleString('en-US'),
@@ -13,6 +15,30 @@ const TILE_CFG = [
   { id:'rptCPM',   label:'CPM Prom.',       icon:'fa-tag',         color:'text-orange-600' },
   { id:'rptConv',  label:'Leads / Conv.',   icon:'fa-bullseye',    color:'text-indigo-600' },
 ];
+
+// Mapeo ISO alpha-2 → ID numérico TopoJSON (countries-110m)
+// Cubre los países más frecuentes para agencias LATAM + España + USA
+const ISO2_TO_TOPO_ID = {
+  MX:44, US:840, CO:170, AR:32, CL:152, PE:604, EC:218, VE:862,
+  BO:68, PY:600, UY:858, CR:188, PA:591, GT:320, HN:340, SV:222,
+  NI:558, DO:214, CU:192, PR:630, ES:724, BR:76, CA:124, GB:826,
+  DE:276, FR:250, IT:380, PT:620, NL:528, BE:56, CH:756, AU:36,
+  JP:392, CN:156, IN:356, KR:410, ZA:710, NG:566, EG:818, AE:784,
+};
+
+const DEVICE_LABELS = {
+  mobile:       'Mobile',
+  desktop:      'Desktop',
+  connected_tv: 'Connected TV',
+  unknown:      'Desconocido',
+};
+
+const DEVICE_ICONS = {
+  mobile:       'fa-mobile-alt',
+  desktop:      'fa-desktop',
+  connected_tv: 'fa-tv',
+  unknown:      'fa-question-circle',
+};
 
 export const AdsView = {
   _allBrands: [],
@@ -51,6 +77,15 @@ export const AdsView = {
             <option value="facebook">Facebook</option>
             <option value="instagram">Instagram</option>
             <option value="tiktok">TikTok</option>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Dispositivo</label>
+          <select id="deviceFilter" class="block w-44 px-3 py-2 border rounded-xl text-sm bg-gray-50">
+            <option value="all">Todos los dispositivos</option>
+            <option value="mobile">Mobile</option>
+            <option value="desktop">Desktop</option>
+            <option value="connected_tv">Connected TV</option>
           </select>
         </div>
         <button id="btnLoadReport"
@@ -141,6 +176,39 @@ export const AdsView = {
               </thead>
               <tbody id="rptPlatformBody" class="divide-y divide-gray-50"></tbody>
             </table>
+          </div>
+        </div>
+
+        <!-- MAPA MUNDIAL Y DISPOSITIVOS -->
+        <div id="rptGeoSection" class="space-y-4">
+          <!-- Mapa de calor mundial -->
+          <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-50 flex items-center justify-between flex-wrap gap-3">
+              <h3 class="text-sm font-bold text-gray-700">
+                <i class="fas fa-globe-americas text-blue-600 mr-2"></i>Distribución Geográfica
+              </h3>
+              <div class="flex items-center gap-3">
+                <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Métrica:</span>
+                <select id="geoMetricSelect" class="px-3 py-1.5 border rounded-lg text-xs bg-gray-50 font-semibold">
+                  <option value="spend">Inversión</option>
+                  <option value="impressions">Impresiones</option>
+                  <option value="clicks">Clics</option>
+                </select>
+              </div>
+            </div>
+            <div class="p-4">
+              <div id="worldMapContainer" class="w-full" style="min-height:320px;"></div>
+            </div>
+          </div>
+
+          <!-- Distribución por dispositivo -->
+          <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-50">
+              <h3 class="text-sm font-bold text-gray-700">
+                <i class="fas fa-mobile-alt text-blue-600 mr-2"></i>Distribución por Dispositivo
+              </h3>
+            </div>
+            <div class="p-6" id="deviceChartContainer"></div>
           </div>
         </div>
 
@@ -246,6 +314,7 @@ export const AdsView = {
     const start    = document.getElementById('rptStart').value;
     const end      = document.getElementById('rptEnd').value;
     const platform = document.getElementById('rptPlatform').value;
+    const device   = document.getElementById('deviceFilter').value;
 
     if (!brandId || !start || !end) return;
 
@@ -256,8 +325,16 @@ export const AdsView = {
     document.getElementById('spinnerMsg').textContent = 'Verificando datos...';
 
     try {
-      const url = `/metrics/report?brandId=${encodeURIComponent(brandId)}&start=${start}&end=${end}&platform=${platform}`;
-      const res  = await fetch(url);
+      const reportParams = { brandId, start, end, platform };
+      if (device !== 'all') reportParams.device = device;
+
+      const url = `/metrics/report?${new URLSearchParams(reportParams).toString()}`;
+      const [res, geoData, deviceData] = await Promise.all([
+        fetch(url),
+        ApiService.fetchGeoMetrics({ client: brandId, start, end, ...(device !== 'all' ? { device } : {}) }).catch(() => []),
+        ApiService.fetchDeviceMetrics({ client: brandId, start, end }).catch(() => []),
+      ]);
+
       const data = await res.json();
 
       document.getElementById('rptSpinner').classList.add('hidden');
@@ -273,7 +350,7 @@ export const AdsView = {
         return;
       }
 
-      AdsView._renderReport(data);
+      AdsView._renderReport(data, geoData, deviceData);
       document.getElementById('rptContent').classList.remove('hidden');
 
     } catch(e) {
@@ -283,7 +360,7 @@ export const AdsView = {
     }
   },
 
-  _renderReport: (data) => {
+  _renderReport: (data, geoData, deviceData) => {
     const { brand, period, synced, summary, byPlatform, organic, topPosts } = data;
 
     document.getElementById('rptBrandName').textContent   = brand.name;
@@ -383,5 +460,208 @@ export const AdsView = {
       topPosts.byReach.length ? topPosts.byReach.map(postCard).join('') : empty;
     document.getElementById('rptTopEngag').innerHTML =
       topPosts.byEngagement.length ? topPosts.byEngagement.map(postCard).join('') : empty;
+
+    const geoMetricSelect = document.getElementById('geoMetricSelect');
+    AdsView._renderWorldMap(geoData, geoMetricSelect.value);
+    geoMetricSelect.addEventListener('change', () => {
+      AdsView._renderWorldMap(geoData, geoMetricSelect.value);
+    });
+
+    AdsView._renderDeviceChart(deviceData);
+  },
+
+  _renderWorldMap: async (geoData, metric) => {
+    const container = document.getElementById('worldMapContainer');
+    if (!container) return;
+    container.innerHTML = '';
+
+    if (!geoData || !geoData.length) {
+      container.innerHTML = `
+        <div class="flex flex-col items-center justify-center py-16 text-center">
+          <i class="fas fa-map text-4xl text-gray-200 mb-3"></i>
+          <p class="text-sm text-gray-400">Sin datos geográficos para este período</p>
+        </div>`;
+      return;
+    }
+
+    let world;
+    try {
+      const res = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
+      world = await res.json();
+    } catch(e) {
+      container.innerHTML = `<p class="text-sm text-gray-400 text-center py-8">No se pudo cargar el mapa</p>`;
+      return;
+    }
+
+    // Construir lookup por ID numérico
+    const dataById = {};
+    geoData.forEach(d => {
+      const id = ISO2_TO_TOPO_ID[d.country];
+      if (id) dataById[id] = d;
+    });
+
+    const metricLabels = { spend: 'Inversión', impressions: 'Impresiones', clicks: 'Clics' };
+    const metricFmt    = { spend: fmt.usd, impressions: fmt.mm, clicks: fmt.num };
+
+    const values = geoData.map(d => d[metric] || 0).filter(v => v > 0);
+    const maxVal  = values.length ? Math.max(...values) : 1;
+
+    const colorScale = d3.scaleSequential()
+      .domain([0, maxVal])
+      .interpolator(d3.interpolateBlues);
+
+    const width  = container.clientWidth || 700;
+    const height = Math.round(width * 0.5);
+
+    const svg = d3.select(container)
+      .append('svg')
+      .attr('width', '100%')
+      .attr('viewBox', `0 0 ${width} ${height}`)
+      .attr('preserveAspectRatio', 'xMidYMid meet')
+      .style('font-family', 'Poppins, sans-serif');
+
+    const projection = d3.geoNaturalEarth1()
+      .scale(width / 6.3)
+      .translate([width / 2, height / 2]);
+
+    const path = d3.geoPath().projection(projection);
+
+    const countries = topojson.feature(world, world.objects.countries);
+
+    // Tooltip
+    const tooltip = d3.select(container)
+      .append('div')
+      .style('position', 'absolute')
+      .style('pointer-events', 'none')
+      .style('background', 'rgba(15,23,42,0.92)')
+      .style('color', '#fff')
+      .style('padding', '8px 12px')
+      .style('border-radius', '8px')
+      .style('font-size', '11px')
+      .style('line-height', '1.6')
+      .style('display', 'none')
+      .style('z-index', '100')
+      .style('white-space', 'nowrap');
+
+    // Posicionamiento relativo para el tooltip
+    d3.select(container).style('position', 'relative');
+
+    svg.selectAll('path')
+      .data(countries.features)
+      .join('path')
+      .attr('d', path)
+      .attr('fill', d => {
+        const row = dataById[d.id];
+        if (!row || !row[metric]) return '#e5e7eb';
+        return colorScale(row[metric]);
+      })
+      .attr('stroke', '#fff')
+      .attr('stroke-width', 0.4)
+      .style('cursor', d => dataById[d.id] ? 'pointer' : 'default')
+      .on('mousemove', (event, d) => {
+        const row = dataById[d.id];
+        if (!row) return;
+        const [mx, my] = d3.pointer(event, container);
+        tooltip
+          .style('display', 'block')
+          .style('left', `${mx + 14}px`)
+          .style('top',  `${my - 10}px`)
+          .html(`
+            <div style="font-weight:700;margin-bottom:4px">${row.country}</div>
+            <div>Inversión: <b>${fmt.usd(row.spend)}</b></div>
+            <div>Impresiones: <b>${fmt.mm(row.impressions)}</b></div>
+            <div>Clics: <b>${fmt.num(row.clicks)}</b></div>
+          `);
+      })
+      .on('mouseleave', () => tooltip.style('display', 'none'));
+
+    // Leyenda de color
+    const legendW = 140, legendH = 10;
+    const legendX = width - legendW - 20;
+    const legendY = height - 36;
+
+    const defs = svg.append('defs');
+    const grad = defs.append('linearGradient').attr('id', 'geoGradient');
+    grad.append('stop').attr('offset', '0%').attr('stop-color', colorScale(0));
+    grad.append('stop').attr('offset', '100%').attr('stop-color', colorScale(maxVal));
+
+    svg.append('rect')
+      .attr('x', legendX).attr('y', legendY)
+      .attr('width', legendW).attr('height', legendH)
+      .attr('rx', 3)
+      .style('fill', 'url(#geoGradient)');
+
+    svg.append('text')
+      .attr('x', legendX).attr('y', legendY - 4)
+      .style('font-size', '9px').style('fill', '#6b7280').style('font-weight', '600')
+      .text(metricLabels[metric] || metric);
+
+    svg.append('text')
+      .attr('x', legendX).attr('y', legendY + legendH + 11)
+      .style('font-size', '8px').style('fill', '#9ca3af')
+      .text('0');
+
+    svg.append('text')
+      .attr('x', legendX + legendW).attr('y', legendY + legendH + 11)
+      .style('font-size', '8px').style('fill', '#9ca3af')
+      .attr('text-anchor', 'end')
+      .text(metricFmt[metric](maxVal));
+  },
+
+  _renderDeviceChart: (deviceData) => {
+    const container = document.getElementById('deviceChartContainer');
+    if (!container) return;
+
+    if (!deviceData || !deviceData.length) {
+      container.innerHTML = `
+        <div class="text-center py-8">
+          <i class="fas fa-mobile-alt text-3xl text-gray-200 mb-2"></i>
+          <p class="text-sm text-gray-400">Sin datos de dispositivos para este período</p>
+        </div>`;
+      return;
+    }
+
+    const totalImpr = deviceData.reduce((s, d) => s + (d.impressions || 0), 0) || 1;
+    const sorted    = [...deviceData].sort((a, b) => (b.impressions || 0) - (a.impressions || 0));
+
+    const colorMap = {
+      mobile:       'bg-blue-500',
+      desktop:      'bg-indigo-500',
+      connected_tv: 'bg-purple-500',
+      unknown:      'bg-gray-400',
+    };
+
+    container.innerHTML = `
+      <div class="space-y-4">
+        ${sorted.map(d => {
+          const pct     = totalImpr > 0 ? ((d.impressions || 0) / totalImpr * 100) : 0;
+          const label   = DEVICE_LABELS[d.device_platform] || d.device_platform;
+          const icon    = DEVICE_ICONS[d.device_platform]  || 'fa-question-circle';
+          const barColor = colorMap[d.device_platform] || 'bg-gray-400';
+          return `
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <div class="flex items-center gap-2 font-semibold text-gray-700">
+                  <i class="fas ${icon} text-blue-500 w-4 text-center"></i>
+                  ${label}
+                </div>
+                <div class="flex items-center gap-3 text-gray-500">
+                  <span>${fmt.mm(d.impressions)} impr.</span>
+                  <span class="font-bold text-gray-700 w-12 text-right">${pct.toFixed(1)}%</span>
+                </div>
+              </div>
+              <div class="w-full bg-gray-100 rounded-full h-2">
+                <div class="${barColor} h-2 rounded-full transition-all duration-500"
+                     style="width:${pct.toFixed(2)}%"></div>
+              </div>
+              <div class="flex gap-4 text-[10px] text-gray-400">
+                <span>Spend: ${fmt.usd(d.spend)}</span>
+                <span>Clics: ${fmt.num(d.clicks)}</span>
+                <span>Alcance: ${fmt.mm(d.reach)}</span>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+    `;
   },
 };

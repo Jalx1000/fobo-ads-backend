@@ -94,6 +94,15 @@ export const AnalyticsView = {
                     <input type="date" id="gaEnd" value="${today}"
                            class="block px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white text-gray-700 focus:outline-none focus:border-orange-400">
                 </div>
+                <div class="space-y-1">
+                    <label class="text-[10px] uppercase font-bold text-gray-400">Dispositivo</label>
+                    <select id="gaDevice" class="block px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white text-gray-700 focus:outline-none focus:border-orange-400 min-w-[140px]">
+                        <option value="all">Todos</option>
+                        <option value="desktop">Desktop</option>
+                        <option value="mobile">Mobile</option>
+                        <option value="tablet">Tablet</option>
+                    </select>
+                </div>
                 <button id="gaApplyBtn"
                         class="px-5 py-2 rounded-lg text-sm font-bold text-white transition-all hover:opacity-80"
                         style="background:${GA_COLOR}">
@@ -227,6 +236,36 @@ export const AnalyticsView = {
                     </div>
                 </div>
 
+                <!-- Mapa de calor mundial -->
+                <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+                    <div class="px-6 py-4 border-b border-gray-50 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i class="fas fa-globe text-sm text-gray-400"></i>
+                            <h2 class="font-bold text-gray-900 text-sm">Distribución Geográfica</h2>
+                        </div>
+                        <select id="gaGeoMetric" class="px-3 py-1.5 border border-gray-200 rounded-lg text-xs bg-white text-gray-700 focus:outline-none focus:border-orange-400">
+                            <option value="sessions">Sesiones</option>
+                            <option value="active_users">Usuarios Activos</option>
+                            <option value="screen_page_views">Vistas</option>
+                            <option value="key_events">Eventos Clave</option>
+                        </select>
+                    </div>
+                    <div id="gaWorldMap" class="p-4 flex items-center justify-center min-h-[280px]">
+                        <span class="text-sm text-gray-400">Sin datos geográficos</span>
+                    </div>
+                </div>
+
+                <!-- Distribución por dispositivo -->
+                <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+                    <div class="px-6 py-4 border-b border-gray-50 flex items-center gap-2">
+                        <i class="fas fa-mobile-alt text-sm text-gray-400"></i>
+                        <h2 class="font-bold text-gray-900 text-sm">Distribución por Dispositivo</h2>
+                    </div>
+                    <div id="gaDeviceChart" class="p-6 space-y-4">
+                        <p class="text-sm text-gray-400 text-center py-4">Sin datos de dispositivos</p>
+                    </div>
+                </div>
+
             </div>
         </div>`;
     },
@@ -246,6 +285,171 @@ export const AnalyticsView = {
         const elSyncIcon     = document.getElementById('gaSyncIcon');
         const elNoProperty   = document.getElementById('gaNoProperty');
         const elEmptySyncBtn = document.getElementById('gaEmptySyncBtn');
+        const elDevice       = document.getElementById('gaDevice');
+
+        // ISO alpha-2 → TopoJSON numeric ID (world-atlas@2 countries-110m)
+        const ISO2_TO_TOPO = {
+            MX:484, US:840, CO:170, AR:32,  CL:152, PE:604, VE:862, EC:218,
+            BO:68,  PY:600, UY:858, CR:188, PA:591, GT:320, HN:340, SV:222,
+            NI:558, DO:214, CU:192, PR:630, ES:724, BR:76,  CA:124, GB:826,
+            DE:276, FR:250, IT:380, NL:528, PT:620, JP:392, CN:156, AU:36,
+            IN:356, KR:410, ZA:710, NG:566, EG:818, SA:682, AE:784, TR:792,
+            PL:616, SE:752, NO:578, DK:208, FI:246, CH:756, AT:40,  BE:56,
+        };
+
+        const METRIC_LABELS = {
+            sessions: 'Sesiones', active_users: 'Usuarios Activos',
+            screen_page_views: 'Vistas de Página', key_events: 'Eventos Clave',
+        };
+
+        const DEVICE_ICONS = {
+            desktop: 'fa-desktop', mobile: 'fa-mobile-alt', tablet: 'fa-tablet-alt',
+        };
+
+        let _lastGeoData = [];
+
+        const renderWorldMap = async (geoData, metric) => {
+            const container = document.getElementById('gaWorldMap');
+            if (!container) return;
+
+            const filtered = elDevice.value !== 'all'
+                ? geoData.filter(d => (d.device || '').toLowerCase() === elDevice.value)
+                : geoData;
+
+            if (!filtered || filtered.length === 0) {
+                container.innerHTML = '<span class="text-sm text-gray-400">Sin datos geográficos para el período seleccionado</span>';
+                return;
+            }
+
+            const byISO = {};
+            for (const d of filtered) {
+                const iso = d.country_iso || '';
+                if (!byISO[iso]) byISO[iso] = 0;
+                byISO[iso] += (d[metric] || 0);
+            }
+
+            const values = Object.values(byISO).filter(v => v > 0);
+            const maxVal = values.length ? Math.max(...values) : 1;
+
+            const width  = container.clientWidth || 700;
+            const height = Math.round(width * 0.52);
+
+            container.innerHTML = '';
+
+            const svg = d3.select(container)
+                .append('svg')
+                .attr('viewBox', `0 0 ${width} ${height}`)
+                .attr('width', '100%')
+                .style('display', 'block');
+
+            const projection = d3.geoNaturalEarth1()
+                .scale(width / 6.5)
+                .translate([width / 2, height / 2]);
+
+            const path = d3.geoPath().projection(projection);
+            const colorScale = d3.scaleSequential(d3.interpolateOranges).domain([0, maxVal]);
+
+            const tooltip = d3.select(container)
+                .append('div')
+                .style('position', 'absolute')
+                .style('background', 'rgba(0,0,0,0.75)')
+                .style('color', '#fff')
+                .style('padding', '6px 10px')
+                .style('border-radius', '6px')
+                .style('font-size', '11px')
+                .style('pointer-events', 'none')
+                .style('opacity', 0)
+                .style('white-space', 'nowrap');
+
+            d3.select(container).style('position', 'relative');
+
+            try {
+                const world = await d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
+                const countries = topojson.feature(world, world.objects.countries);
+
+                svg.append('g').selectAll('path')
+                    .data(countries.features)
+                    .join('path')
+                    .attr('d', path)
+                    .attr('fill', d => {
+                        const topoId = +d.id;
+                        const iso    = Object.keys(ISO2_TO_TOPO).find(k => ISO2_TO_TOPO[k] === topoId);
+                        const val    = iso ? (byISO[iso] || 0) : 0;
+                        return val > 0 ? colorScale(val) : '#e5e7eb';
+                    })
+                    .attr('stroke', '#fff')
+                    .attr('stroke-width', 0.3)
+                    .on('mousemove', (event, d) => {
+                        const topoId = +d.id;
+                        const iso    = Object.keys(ISO2_TO_TOPO).find(k => ISO2_TO_TOPO[k] === topoId);
+                        const val    = iso ? (byISO[iso] || 0) : 0;
+                        if (!iso || !val) return;
+                        const geoRow = filtered.find(r => r.country_iso === iso);
+                        const name   = geoRow?.country || iso;
+                        tooltip.style('opacity', 1)
+                            .html(`<strong>${name}</strong><br>${METRIC_LABELS[metric] || metric}: ${val.toLocaleString()}`)
+                            .style('left', (event.offsetX + 12) + 'px')
+                            .style('top',  (event.offsetY - 10) + 'px');
+                    })
+                    .on('mouseleave', () => tooltip.style('opacity', 0));
+
+                // Leyenda gradiente
+                const legendW = 120, legendH = 8;
+                const legendX = width - legendW - 16, legendY = height - 24;
+                const defs   = svg.append('defs');
+                const gradId = 'gaGeoGrad';
+                const grad   = defs.append('linearGradient').attr('id', gradId);
+                grad.append('stop').attr('offset', '0%').attr('stop-color', d3.interpolateOranges(0.1));
+                grad.append('stop').attr('offset', '100%').attr('stop-color', d3.interpolateOranges(1));
+                svg.append('rect').attr('x', legendX).attr('y', legendY)
+                    .attr('width', legendW).attr('height', legendH)
+                    .attr('rx', 3).attr('fill', `url(#${gradId})`);
+                svg.append('text').attr('x', legendX).attr('y', legendY - 3)
+                    .attr('font-size', 9).attr('fill', '#9ca3af').text('0');
+                svg.append('text').attr('x', legendX + legendW).attr('y', legendY - 3)
+                    .attr('font-size', 9).attr('fill', '#9ca3af').attr('text-anchor', 'end')
+                    .text(maxVal.toLocaleString());
+            } catch {
+                container.innerHTML = '<span class="text-sm text-red-400">Error cargando mapa</span>';
+            }
+        };
+
+        const renderDeviceChart = (deviceData) => {
+            const container = document.getElementById('gaDeviceChart');
+            if (!container) return;
+
+            const selected = elDevice.value;
+            const data = selected !== 'all'
+                ? deviceData.filter(d => (d.device || '').toLowerCase() === selected)
+                : deviceData;
+
+            if (!data || data.length === 0) {
+                container.innerHTML = '<p class="text-sm text-gray-400 text-center py-4">Sin datos de dispositivos</p>';
+                return;
+            }
+
+            const total = data.reduce((s, d) => s + (d.sessions || 0), 0) || 1;
+            container.innerHTML = data
+                .sort((a, b) => (b.sessions || 0) - (a.sessions || 0))
+                .map(d => {
+                    const pct  = ((d.sessions || 0) / total * 100).toFixed(1);
+                    const icon = DEVICE_ICONS[(d.device || '').toLowerCase()] || 'fa-question-circle';
+                    const name = (d.device || 'Desconocido').charAt(0).toUpperCase() + (d.device || '').slice(1);
+                    return `
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between text-xs">
+                            <div class="flex items-center gap-2">
+                                <i class="fas ${icon} text-gray-400 w-4 text-center"></i>
+                                <span class="font-semibold text-gray-700">${name}</span>
+                            </div>
+                            <span class="font-mono text-gray-500">${(d.sessions||0).toLocaleString()} <span class="text-gray-400">(${pct}%)</span></span>
+                        </div>
+                        <div class="w-full bg-gray-100 rounded-full h-2">
+                            <div class="h-2 rounded-full" style="width:${pct}%; background:${GA_COLOR}"></div>
+                        </div>
+                    </div>`;
+                }).join('');
+        };
 
         // Cuentas GA4 disponibles (con property configurada)
         let gaAccounts = [];
@@ -396,21 +600,22 @@ export const AnalyticsView = {
             }
 
             showState('loading');
-            const params = new URLSearchParams({
-                property_id: propertyId,
-                start: elStart.value,
-                end:   elEnd.value,
-            });
+            const geoParams = { property_id: propertyId, start: elStart.value, end: elEnd.value };
+            const params = new URLSearchParams(geoParams);
 
             try {
-                const res = await fetch(`/google-metrics?${params}`);
-                if (!res.ok) throw new Error((await res.json()).error || 'Error al cargar métricas');
-                const metrics = await res.json();
+                const [metrics, geoData, deviceData] = await Promise.all([
+                    fetch(`/google-metrics?${params}`).then(r => r.ok ? r.json() : r.json().then(e => { throw new Error(e.error || 'Error'); })),
+                    fetch(`/google-metrics/geo?${params}`).then(r => r.json()).catch(() => []),
+                    fetch(`/google-metrics/devices?${params}`).then(r => r.json()).catch(() => []),
+                ]);
 
                 if (!metrics || metrics.length === 0) {
                     showState('empty');
                     return;
                 }
+
+                _lastGeoData = Array.isArray(geoData) ? geoData : [];
 
                 const totals = sumMetrics(metrics);
                 const bounce = totals._views_total > 0 ? totals._bounce_sum / totals._views_total : 0;
@@ -444,6 +649,11 @@ export const AnalyticsView = {
                     </tr>`).join('');
 
                 showState('content');
+
+                const geoMetricEl = document.getElementById('gaGeoMetric');
+                await renderWorldMap(_lastGeoData, geoMetricEl?.value || 'sessions');
+                renderDeviceChart(Array.isArray(deviceData) ? deviceData : []);
+
             } catch (err) {
                 console.error('[Analytics] Error cargando métricas:', err);
                 elErrorMsg.textContent = err.message || 'Error al cargar las métricas de Google Analytics.';
@@ -456,6 +666,13 @@ export const AnalyticsView = {
         elProperty.addEventListener('change', loadMetrics);
         elSyncBtn.addEventListener('click', syncData);
         elEmptySyncBtn.addEventListener('click', syncData);
+        elDevice.addEventListener('change', () => {
+            const geoMetricEl = document.getElementById('gaGeoMetric');
+            renderWorldMap(_lastGeoData, geoMetricEl?.value || 'sessions');
+        });
+        document.getElementById('gaGeoMetric')?.addEventListener('change', (e) => {
+            renderWorldMap(_lastGeoData, e.target.value);
+        });
 
         // Carga inicial
         await loadMetrics();

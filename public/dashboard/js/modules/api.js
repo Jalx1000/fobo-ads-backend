@@ -143,4 +143,44 @@ export class ApiService {
         }
         return res.json();
     }
+
+    static async fetchGeoMetrics(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/metrics/geo?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchDeviceMetrics(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/metrics/devices?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchGoogleGeoMetrics(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/google-metrics/geo?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchGoogleDeviceMetrics(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/google-metrics/devices?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
 }

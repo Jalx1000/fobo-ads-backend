@@ -55,6 +55,8 @@ export class MetricsService {
     status?: string;
     startDate?: string;
     endDate?: string;
+    page?: number;
+    limit?: number;
   }) {
     try {
       return await MetricsRepository.getPosts(filters);
