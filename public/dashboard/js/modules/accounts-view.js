@@ -1,6 +1,7 @@
 const NETWORKS = {
   facebook:          { label: 'Meta (Facebook + Instagram)', color: '#1877F2', icon: 'fab fa-facebook',  bg: 'bg-blue-600'   },
   tiktok:            { label: 'TikTok',                      color: '#000000', icon: 'fab fa-tiktok',    bg: 'bg-gray-900'   },
+  tiktok_ads:        { label: 'TikTok Ads',                  color: '#000000', icon: 'fab fa-tiktok',    bg: 'bg-gray-900'   },
   google_ads:        { label: 'Google Ads',                  color: '#EA4335', icon: 'fab fa-google',    bg: 'bg-red-600'    },
   google_analytics:  { label: 'Google Analytics 4',          color: '#E37400', icon: 'fab fa-google',    bg: 'bg-orange-500' },
 };
@@ -124,10 +125,10 @@ export class AccountsView {
         accounts.filter(a => a.network === 'instagram').forEach(ig => {
             if (ig.parent_account_id) igMap[ig.parent_account_id] = ig;
         });
-
+        
         const sections = document.getElementById('accSections');
         sections.innerHTML = '';
-
+        
         // Sección Meta
         sections.appendChild(AccountsView._section('facebook', facebook, brands, igMap));
         // Sección TikTok
@@ -135,6 +136,9 @@ export class AccountsView {
         // Sección Google Analytics
         const googleAnalytics = accounts.filter(a => a.network === 'google_analytics');
         sections.appendChild(AccountsView._section('google_analytics', googleAnalytics, brands, {}));
+        // Sección TikTok Ads
+        const tiktok_ads = accounts.filter(a => a.network === 'tiktok_ads');
+        sections.appendChild(AccountsView._section('tiktok_ads', tiktok_ads, brands, {}));
     }
 
     static _section(network, accounts, brands, igMap) {
@@ -355,7 +359,7 @@ export class AccountsView {
                 const params = new URLSearchParams({ property_id: propertyId, start, end: today });
                 res = await fetch(`/google-metrics/sync?${params}`);
             } else {
-                res = await fetch(`/posts/sync?start=${start}&end=${today}`);
+                res = await fetch(`/meta/sync/business?start=${start}&end=${today}`);
             }
             const data = await res.json();
             AccountsView.toast(res.ok ? '✅ Sincronizado' : `❌ ${data.error}`, res.ok ? 'green' : 'red');
@@ -394,6 +398,7 @@ export class AccountsView {
     static openAddModal(network) {
         if (network === 'facebook') AccountsView._openMetaModal();
         else if (network === 'tiktok') AccountsView._openTikTokModal();
+        else if (network === 'tiktok_ads') AccountsView._openTikTokAdsModal();
         else if (network === 'google_analytics') AccountsView._openGoogleModal();
     }
 
@@ -703,6 +708,39 @@ export class AccountsView {
     static _startTikTokOAuth() {
         AccountsView.closeModal('tiktokModal');
         window.location.href = '/tiktok/auth';
+    }
+
+    // ── TIKTOK ADS MODAL ──────────────────────────────────────────────
+
+    static _openTikTokAdsModal() {
+        AccountsView._modal('tiktokAdsModal', `
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+                <div class="px-6 py-5 border-b border-gray-100">
+                    <h2 class="text-base font-bold text-gray-900">Conectar TikTok Ads</h2>
+                    <p class="text-xs text-gray-400 mt-1">Vincula tu cuenta publicitaria de TikTok.</p>
+                </div>
+                <div class="p-6 space-y-3">
+                    <button onclick="AccountsView._startTikTokAdsOAuth()"
+                            class="w-full flex items-center gap-4 p-4 rounded-2xl border-2 border-gray-100 hover:border-gray-300 hover:bg-gray-50 transition-all text-left group">
+                        <div class="w-10 h-10 bg-black rounded-xl flex items-center justify-center flex-shrink-0">
+                            <i class="fab fa-tiktok text-white text-sm"></i>
+                        </div>
+                        <div>
+                            <div class="font-bold text-gray-800 text-sm">Iniciar sesión con TikTok Ads</div>
+                            <div class="text-xs text-gray-400">Se abrirá la ventana de autorización oficial.</div>
+                        </div>
+                        <i class="fas fa-arrow-right text-gray-300 group-hover:text-gray-500 ml-auto transition-colors"></i>
+                    </button>
+                </div>
+                <div class="px-6 pb-5">
+                    <button onclick="AccountsView.closeModal('tiktokAdsModal')" class="w-full text-sm text-gray-400 hover:text-gray-600 font-semibold py-2">Cancelar</button>
+                </div>
+            </div>`);
+    }
+
+    static _startTikTokAdsOAuth() {
+        AccountsView.closeModal('tiktokAdsModal');
+        window.location.href = '/tiktok/auth'; // Usamos la misma ruta de auth que tiktok normal por ahora
     }
 
     // ── GOOGLE ANALYTICS MODAL ───────────────────────────────────────
