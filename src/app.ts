@@ -124,6 +124,7 @@ export const createApp = async (): Promise<Application> => {
   // TikTok Cron (sync diaria de perfiles vinculados)
   app.post('/tiktok/cron/daily', tiktokController.runDailyCron);
 
+  app.get('/posts/clients', postsController.clients);
   app.get('/posts/sync', postsController.syncPosts);
 
   // Google Analytics OAuth

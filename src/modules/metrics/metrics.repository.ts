@@ -128,7 +128,8 @@ export class MetricsRepository {
       const limit = Math.min(100, Math.max(1, filters.limit ?? 20));
       const skip = (page - 1) * limit;
 
-      const where: any = { client };
+      const where: any = {};
+      if (client && client !== 'all') where.client = client;
 
       if (source && source !== 'all') where.source = source;
       if (type && type !== 'all') where.type = type;
@@ -137,7 +138,7 @@ export class MetricsRepository {
       if (startDate || endDate) {
         where.published_at = {};
         if (startDate) where.published_at.gte = new Date(startDate);
-        if (endDate) where.published_at.lte = new Date(endDate);
+        if (endDate) where.published_at.lte = new Date(`${endDate}T23:59:59.999Z`);
       }
 
       logger.debug('Fetching posts with filters:', where);

@@ -222,6 +222,8 @@ model Brand {
   updatedAt DateTime @updatedAt      @map("updated_at")
 
   metaAccounts   MetaAccount[]
+  instagramAccounts InstagramAccount[] @relation("BrandInstagramAccounts")
+  metaAdAccounts MetaAdAccount[] @relation("BrandMetaAdAccounts")
   socialAccounts SocialAccount[] @relation("BrandSocialAccounts")
   tiktokBusinessAccounts TiktokBusinessAccount[] @relation("BrandTiktokBusinessAccounts")
 
@@ -243,9 +245,66 @@ model MetaAccount {
   last_synced_at        DateTime?
 
   brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  instagramAccounts InstagramAccount[] @relation("MetaAccountInstagramAccounts")
+  metaAdAccounts MetaAdAccount[] @relation("MetaAccountAdAccounts")
 
   @@index([brandId])
   @@map("meta_accounts")
+}
+
+model InstagramAccount {
+  id                 String    @id @default(uuid())
+  brandId            String?
+  meta_account_id    String?
+  ig_user_id         String    @unique
+  username           String?
+  display_name       String?
+  profile_picture_url String?  @db.Text
+  access_token       String    @db.Text
+  token_type         String    @default("Bearer")
+  scope              String?
+  source             String    @default("meta")
+  expires_at         DateTime?
+  needs_reconnect    Boolean   @default(false)
+  sync_enabled       Boolean   @default(true)
+  last_synced_at     DateTime?
+  connected_at       DateTime  @default(now())
+  updated_at         DateTime  @updatedAt @map("updated_at")
+
+  brand       Brand?       @relation("BrandInstagramAccounts", fields: [brandId], references: [id], onDelete: SetNull)
+  metaAccount MetaAccount? @relation("MetaAccountInstagramAccounts", fields: [meta_account_id], references: [id], onDelete: SetNull)
+
+  @@index([brandId])
+  @@index([meta_account_id])
+  @@index([needs_reconnect])
+  @@map("instagram_accounts")
+}
+
+model MetaAdAccount {
+  id              String    @id @default(uuid())
+  brandId         String?
+  meta_account_id String?
+  ad_account_id   String    @unique
+  name            String?
+  account_id      String?
+  access_token    String    @db.Text
+  token_type      String    @default("Bearer")
+  scope           String?
+  source          String    @default("meta")
+  expires_at      DateTime?
+  needs_reconnect Boolean   @default(false)
+  sync_enabled    Boolean   @default(true)
+  last_synced_at  DateTime?
+  connected_at    DateTime  @default(now())
+  updated_at      DateTime  @updatedAt @map("updated_at")
+
+  brand       Brand?       @relation("BrandMetaAdAccounts", fields: [brandId], references: [id], onDelete: SetNull)
+  metaAccount MetaAccount? @relation("MetaAccountAdAccounts", fields: [meta_account_id], references: [id], onDelete: SetNull)
+
+  @@index([brandId])
+  @@index([meta_account_id])
+  @@index([needs_reconnect])
+  @@map("meta_ad_accounts")
 }
 
 model GoogleAccount {

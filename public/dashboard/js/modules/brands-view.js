@@ -298,7 +298,7 @@ export class BrandsView {
     // ── OAUTH POPUP ───────────────────────────────────────────────────
 
     static connectOAuth(brandId, _brandSlug, _brandName) {
-        const SCOPES = 'pages_show_list,pages_read_engagement,pages_manage_metadata,read_insights,ads_read,business_management';
+        const SCOPES = 'pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_metadata,read_insights,instagram_basic,instagram_manage_insights,ads_read,business_management';
 
         if (typeof FB === 'undefined') {
             BrandsView.toast('❌ SDK de Facebook no cargado. Recarga la página.', 'red');
@@ -316,7 +316,7 @@ export class BrandsView {
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error);
                 await BrandsView.loadBrands();
-                await BrandsView.openPagePicker(data.sessionId, brandId);
+                BrandsView.toast(`✅ Meta conectado: ${data.pages || 0} páginas · ${data.adAccounts || 0} cuentas publicitarias`, 'green');
             } catch (e) {
                 BrandsView.toast(`❌ ${e.message}`, 'red');
             }

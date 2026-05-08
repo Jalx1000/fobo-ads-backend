@@ -238,6 +238,7 @@ export class MetaMetricsRepository {
         COALESCE(SUM("clicks"), 0)::float AS clicks
       FROM "metric_geo"
       WHERE "source" = 'meta'
+        AND "country" <> ''
         AND "client" IN (${Prisma.join(clients)})
         ${dateFilter(filters)}
         ${deviceFilter}
@@ -258,6 +259,7 @@ export class MetaMetricsRepository {
         COALESCE(SUM("clicks"), 0)::float AS clicks
       FROM "metric_geo"
       WHERE "source" = 'meta'
+        AND "device_platform" <> 'all'
         AND "client" IN (${Prisma.join(clients)})
         ${dateFilter(filters)}
       GROUP BY "device_platform"

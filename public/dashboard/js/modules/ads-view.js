@@ -49,14 +49,6 @@ export const AdsView = {
       <!-- FILTROS -->
       <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex flex-wrap gap-4 items-end">
         <div class="space-y-1">
-          <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Agencia</label>
-          <select id="agencyFilter" class="block w-36 px-3 py-2 border rounded-xl text-sm bg-gray-50 font-semibold">
-            <option value="all">Todas</option>
-            <option value="FOBO">FOBO</option>
-            <option value="SOFOPOLIS">SOFOPOLIS</option>
-          </select>
-        </div>
-        <div class="space-y-1">
           <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Marca</label>
           <select id="brandFilter" class="block w-52 px-3 py-2 border rounded-xl text-sm bg-white font-bold text-blue-600">
             <option value="">Cargando...</option>
@@ -65,9 +57,9 @@ export const AdsView = {
         <div class="space-y-1">
           <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Período</label>
           <div class="flex gap-2 items-center">
-            <input type="date" id="rptStart" class="px-3 py-2 border rounded-xl text-sm bg-gray-50">
+            <input type="date" id="rptStart" name="fecha_start" class="px-3 py-2 border rounded-xl text-sm bg-gray-50">
             <span class="text-gray-300 text-xs">→</span>
-            <input type="date" id="rptEnd"   class="px-3 py-2 border rounded-xl text-sm bg-gray-50">
+            <input type="date" id="rptEnd" name="fecha_end" class="px-3 py-2 border rounded-xl text-sm bg-gray-50">
           </div>
         </div>
         <div class="space-y-1">
@@ -78,18 +70,9 @@ export const AdsView = {
             <option value="instagram">Instagram</option>
           </select>
         </div>
-        <div class="space-y-1">
-          <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Dispositivo</label>
-          <select id="deviceFilter" class="block w-44 px-3 py-2 border rounded-xl text-sm bg-gray-50">
-            <option value="all">Todos los dispositivos</option>
-            <option value="mobile">Mobile</option>
-            <option value="desktop">Desktop</option>
-            <option value="connected_tv">Connected TV</option>
-          </select>
-        </div>
         <button id="btnLoadReport"
           class="px-5 py-2 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition-all flex items-center gap-2">
-          <i class="fas fa-chart-bar text-xs"></i> Ver reporte
+          <i class="fas fa-sync-alt text-xs"></i> Sincronizar
         </button>
       </div>
 
@@ -290,8 +273,7 @@ export const AdsView = {
 
     await AdsView._loadBrands();
 
-    document.getElementById('btnLoadReport').addEventListener('click', () => AdsView._loadReport());
-    document.getElementById('agencyFilter').addEventListener('change', () => AdsView._filterBrands());
+    document.getElementById('btnLoadReport').addEventListener('click', () => AdsView._loadReport({ sync: true }));
     await AdsView._loadReport();
   },
 
@@ -303,14 +285,6 @@ export const AdsView = {
     } catch(e) {
       console.error('Error cargando marcas', e);
     }
-  },
-
-  _filterBrands: () => {
-    const agency   = document.getElementById('agencyFilter').value;
-    const filtered = agency === 'all'
-      ? AdsView._allBrands
-      : AdsView._allBrands.filter(b => b.agency === agency);
-    AdsView._fillBrandSelect(filtered);
   },
 
   _fillBrandSelect: (brands) => {
@@ -331,12 +305,11 @@ export const AdsView = {
     ).join('');
   },
 
-  _loadReport: async () => {
+  _loadReport: async ({ sync = false } = {}) => {
     const brandId  = document.getElementById('brandFilter').value;
     const start    = document.getElementById('rptStart').value;
     const end      = document.getElementById('rptEnd').value;
     const platform = document.getElementById('rptPlatform').value;
-    const device   = document.getElementById('deviceFilter').value;
 
     if (!brandId || !start || !end) return;
 
@@ -344,12 +317,12 @@ export const AdsView = {
       document.getElementById(id)?.classList.add('hidden');
     });
     document.getElementById('rptSpinner').classList.remove('hidden');
-    document.getElementById('spinnerMsg').textContent = 'Verificando datos...';
+    document.getElementById('spinnerMsg').textContent = sync ? 'Sincronizando métricas de Meta...' : 'Cargando reporte...';
 
     try {
-      const agency = document.getElementById('agencyFilter').value;
-      const reportParams = { brandId, agency, start, end, platform };
-      if (device !== 'all') reportParams.device = device;
+      if (sync) await ApiService.syncMetaMetrics({ brandId, start, end });
+      const reportParams = { brandId, start, end, platform };
+      document.getElementById('spinnerMsg').textContent = 'Cargando reporte...';
 
       const [data, geoData, deviceData] = await Promise.all([
         ApiService.fetchMetaMetricsReport(reportParams),
@@ -368,6 +341,7 @@ export const AdsView = {
         return;
       }
 
+      if (sync) data.synced = true;
       AdsView._renderReport(data, geoData, deviceData);
       document.getElementById('rptContent').classList.remove('hidden');
 
@@ -384,9 +358,8 @@ export const AdsView = {
     const brandLabel = scope.brandId === 'all'
       ? `Todas las marcas (${scope.brandCount})`
       : (byBrand?.[0]?.brand?.name || 'Meta Ads');
-    const agencyLabel = scope.agency && scope.agency !== 'all' ? ` · ${scope.agency}` : '';
     document.getElementById('rptBrandName').textContent   = brandLabel;
-    document.getElementById('rptPeriodLabel').textContent = `${period.start} → ${period.end}${agencyLabel} · ${scope.accountCount} cuenta(s)`;
+    document.getElementById('rptPeriodLabel').textContent = `${period.start} → ${period.end} · ${scope.accountCount} cuenta(s)`;
 
     const badge = document.getElementById('rptSyncedBadge');
     synced ? badge.classList.remove('hidden') : badge.classList.add('hidden');

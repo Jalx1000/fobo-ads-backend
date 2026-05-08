@@ -4,6 +4,8 @@ import { logger } from '../../core/utils/logger';
 import { MetaAccountRepository } from './meta.account.repository';
 import { MetaSdkService, MetaSdkAdAccount } from './meta.sdk';
 import { MetaBrandResolver } from './meta.brand-resolver';
+import { InstagramAccountRepository } from './instagram-account.repository';
+import { MetaAdAccountRepository } from './meta-ad-account.repository';
 
 const GRAPH_BASE = `https://graph.facebook.com/${config.META_API_VERSION}`;
 
@@ -41,8 +43,11 @@ export class MetaAuthService {
     const scopes = [
       'pages_show_list',          // listar páginas administradas
       'pages_read_engagement',    // leer engagement de páginas e IG vinculado
+      'pages_read_user_content',  // leer publicaciones orgánicas de páginas
       'pages_manage_metadata',    // metadata de páginas
       'read_insights',            // insights de páginas e IG Business
+      'instagram_basic',          // listar y leer media de IG Business/Creator
+      'instagram_manage_insights',// insights de Instagram
       'ads_read',                 // métricas de anuncios
       'business_management',      // acceso al Business Manager
     ].join(',');
@@ -195,10 +200,13 @@ export class MetaAuthService {
   async confirmPages(sessionId: string, selectedPageIds: string[]): Promise<void> {
     const session = this.getPendingSession(sessionId);
     if (!session) throw new Error('Sesión expirada o inválida. Vuelve a conectar la cuenta.');
-    if (!selectedPageIds.length) throw new Error('Debes seleccionar al menos una página.');
 
-    const chosenPages = session.pages.filter(p => selectedPageIds.includes(p.id));
-    if (!chosenPages.length) throw new Error('Ninguna página seleccionada es válida.');
+    const chosenPages = selectedPageIds.length
+      ? session.pages.filter(p => selectedPageIds.includes(p.id))
+      : session.pages;
+    if (!chosenPages.length && !session.adAccounts.length) {
+      throw new Error('No hay páginas ni cuentas publicitarias disponibles para guardar.');
+    }
 
     if (session.brandId) {
       const existing = await MetaAccountRepository.findByBrand(session.brandId);
@@ -228,23 +236,50 @@ export class MetaAuthService {
         ad_account_id:         adAccount?.id || session.adAccountId,
         scope: 'oauth',
       });
+      const savedPage = await MetaAccountRepository.findByPageId(page.id);
+
+      if (page.ig_account_id && savedPage) {
+        await InstagramAccountRepository.upsert({
+          brandId: savedPage.brandId,
+          meta_account_id: savedPage.id,
+          ig_user_id: page.ig_account_id,
+          username: page.ig_username,
+          display_name: page.ig_username ? `@${page.ig_username}` : page.ig_account_id,
+          access_token: page.access_token,
+          scope: 'oauth',
+          source: 'oauth',
+          expires_at: session.tokenExpiresAt,
+        });
+      }
+
+      if (adAccount?.id && savedPage) {
+        await MetaAdAccountRepository.upsert({
+          brandId: savedPage.brandId,
+          meta_account_id: savedPage.id,
+          ad_account_id: adAccount.id,
+          name: adAccount.name || adAccount.id,
+          account_id: adAccount.account_id,
+          access_token: session.userToken,
+          scope: 'oauth',
+          source: 'oauth',
+          expires_at: session.tokenExpiresAt,
+        });
+      }
       logger.info(`MetaAuth: página confirmada (MetaAccount) → ${page.name}`);
     }
 
     for (const adAccount of session.adAccounts) {
       if (usedAdAccounts.has(adAccount.id)) continue;
-      const existing = await MetaAccountRepository.findByPageId(adAccount.id);
-      const brand = existing
-        ? { id: existing.brandId }
-        : await MetaBrandResolver.ensureBrand(adAccount.name || adAccount.id);
-      await MetaAccountRepository.upsert({
+      const brand = await MetaBrandResolver.ensureBrand(adAccount.name || adAccount.id);
+      await MetaAdAccountRepository.upsert({
         brandId: brand.id,
-        page_id: adAccount.id,
-        page_name: adAccount.name || adAccount.id,
-        page_token: session.userToken,
-        page_token_expires_at: session.tokenExpiresAt,
         ad_account_id: adAccount.id,
+        name: adAccount.name || adAccount.id,
+        account_id: adAccount.account_id,
+        access_token: session.userToken,
+        expires_at: session.tokenExpiresAt,
         scope: 'oauth_ad_account',
+        source: 'oauth',
       });
     }
 
@@ -330,10 +365,6 @@ export class MetaAuthService {
       }));
     }
 
-    return adAccounts.map((account) => ({
-      id: account.id,
-      name: account.name || account.id,
-      access_token: userToken,
-    }));
+    return [];
   }
 }

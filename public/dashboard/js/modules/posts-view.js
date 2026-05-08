@@ -53,7 +53,7 @@ export const PostsView = {
         document.getElementById('postStartDate').value = thirtyDaysAgo.toISOString().split('T')[0];
         document.getElementById('postEndDate').value = now.toISOString().split('T')[0];
 
-        await window.app.loadClients();
+        await PostsView._loadClients();
         PostsView._resetAndLoad();
 
         ['clientFilter', 'postStartDate', 'postEndDate'].forEach(id => {
@@ -86,6 +86,21 @@ export const PostsView = {
     _getActiveSource() {
         const active = document.querySelector('.source-tab.active-tab');
         return active ? active.dataset.source : 'all';
+    },
+
+    async _loadClients() {
+        const select = document.getElementById('clientFilter');
+        if (!select) return;
+        try {
+            const res = await fetch('/posts/clients');
+            const clients = await res.json();
+            if (!res.ok) throw new Error(clients.error || 'Error cargando empresas');
+            select.innerHTML = '<option value="all">Todas las empresas Meta</option>' +
+                clients.map(client => `<option value="${client}">${client}</option>`).join('');
+        } catch (error) {
+            console.error('Error loading posts clients:', error);
+            select.innerHTML = '<option value="">Sin empresas Meta</option>';
+        }
     },
 
     _resetAndLoad() {
@@ -148,7 +163,7 @@ export const PostsView = {
             const countEl = document.getElementById('postsCount');
             if (countEl) countEl.innerText = `${total} publicaciones`;
 
-            if (!append && total === 0 && clientSelect.value) {
+        if (!append && total === 0 && clientSelect.value) {
                 PostsView._renderEmptyState(clientSelect.value, startInput.value, endInput?.value || '');
             } else {
                 PostsView._renderPosts(posts, append);
@@ -200,7 +215,8 @@ export const PostsView = {
 
         PostsView._showToast(`Sincronizando publicaciones de ${client}...`, 'info');
 
-        const params = new URLSearchParams({ client });
+        const params = new URLSearchParams();
+        if (client !== 'all') params.set('client', client);
         if (start) params.set('start', start);
         if (end)   params.set('end', end);
 

@@ -8,6 +8,8 @@ import { MetaAccountRepository } from '../meta/meta.account.repository';
 import { MetaSdkService, MetaSdkAdAccount } from '../meta/meta.sdk';
 import { MetaBrandResolver } from '../meta/meta.brand-resolver';
 import { MetaAuthService } from '../meta/meta.auth.service';
+import { InstagramAccountRepository } from '../meta/instagram-account.repository';
+import { MetaAdAccountRepository } from '../meta/meta-ad-account.repository';
 
 function calcTokenStatus(acc: any): string {
   if (!acc.expires_at) return 'no_expiry';
@@ -28,7 +30,7 @@ export class AccountsService {
   }
 
   async getAll(filters?: { network?: string; brandId?: string }) {
-    const metaFormatted = !filters?.network || filters.network === 'facebook' || filters.network === 'instagram'
+    const metaFormatted = !filters?.network || ['facebook', 'instagram', 'meta_ads'].includes(filters.network)
       ? await this.getMetaAccountsForDashboard(filters)
       : [];
 
@@ -192,22 +194,52 @@ export class AccountsService {
         scope: 'bm_system_user',
       });
 
+      const savedPage = await MetaAccountRepository.findByPageId(page.id);
+      if (page.instagram_business_account?.id && savedPage) {
+        await InstagramAccountRepository.upsert({
+          brandId: savedPage.brandId,
+          meta_account_id: savedPage.id,
+          ig_user_id: page.instagram_business_account.id,
+          username: page.instagram_business_account.username,
+          display_name: page.instagram_business_account.username
+            ? `@${page.instagram_business_account.username}`
+            : page.instagram_business_account.id,
+          profile_picture_url: page.instagram_business_account.profile_picture_url,
+          access_token: pageToken,
+          scope: 'bm_system_user',
+          source: 'bm_system_user',
+        });
+      }
+
+      if (adAccount && savedPage) {
+        await MetaAdAccountRepository.upsert({
+          brandId: savedPage.brandId,
+          meta_account_id: savedPage.id,
+          ad_account_id: adAccount.id,
+          name: adAccount.name || adAccount.id,
+          account_id: adAccount.account_id,
+          access_token: token,
+          scope: 'bm_system_user',
+          source: 'bm_system_user',
+        });
+      }
+
       existing ? updated++ : created++;
     }
 
     for (const adAccount of adAccounts) {
       if (usedAdAccounts.has(adAccount.id)) continue;
-      const existing = await MetaAccountRepository.findByPageId(adAccount.id);
       const brand = await MetaBrandResolver.ensureBrand(adAccount.name || adAccount.id);
-      await MetaAccountRepository.upsert({
-        brandId: existing?.brandId || brand.id,
-        page_id: adAccount.id,
-        page_name: adAccount.name || adAccount.id,
-        page_token: token,
+      await MetaAdAccountRepository.upsert({
+        brandId: brand.id,
         ad_account_id: adAccount.id,
+        name: adAccount.name || adAccount.id,
+        account_id: adAccount.account_id,
+        access_token: token,
         scope: 'bm_system_user_ad_account',
+        source: 'bm_system_user',
       });
-      existing ? updated++ : created++;
+      created++;
     }
 
     logger.info(`BM Discovery: ${created} creadas, ${updated} actualizadas, ${adAccounts.length} ad accounts`);
@@ -225,6 +257,26 @@ export class AccountsService {
         WHERE id = ${id}
       `;
     }
+    const metaAdAccount = await prisma.$queryRaw<any[]>`
+      SELECT id FROM "meta_ad_accounts" WHERE id = ${id} LIMIT 1
+    `;
+    if (metaAdAccount.length > 0) {
+      return prisma.$executeRaw`
+        UPDATE "meta_ad_accounts"
+        SET "brandId" = ${brandId}, "updated_at" = NOW()
+        WHERE id = ${id}
+      `;
+    }
+    const instagramAccount = await prisma.$queryRaw<any[]>`
+      SELECT id FROM "instagram_accounts" WHERE id = ${id} LIMIT 1
+    `;
+    if (instagramAccount.length > 0) {
+      return prisma.$executeRaw`
+        UPDATE "instagram_accounts"
+        SET "brandId" = ${brandId}, "updated_at" = NOW()
+        WHERE id = ${id}
+      `;
+    }
     return SocialAccountRepository.assign(id, brandId);
   }
 
@@ -235,6 +287,26 @@ export class AccountsService {
     if (tiktokBusinessAccount.length > 0) {
       return prisma.$executeRaw`
         UPDATE "tiktok_business_accounts"
+        SET "brandId" = NULL, "updated_at" = NOW()
+        WHERE id = ${id}
+      `;
+    }
+    const metaAdAccount = await prisma.$queryRaw<any[]>`
+      SELECT id FROM "meta_ad_accounts" WHERE id = ${id} LIMIT 1
+    `;
+    if (metaAdAccount.length > 0) {
+      return prisma.$executeRaw`
+        UPDATE "meta_ad_accounts"
+        SET "brandId" = NULL, "updated_at" = NOW()
+        WHERE id = ${id}
+      `;
+    }
+    const instagramAccount = await prisma.$queryRaw<any[]>`
+      SELECT id FROM "instagram_accounts" WHERE id = ${id} LIMIT 1
+    `;
+    if (instagramAccount.length > 0) {
+      return prisma.$executeRaw`
+        UPDATE "instagram_accounts"
         SET "brandId" = NULL, "updated_at" = NOW()
         WHERE id = ${id}
       `;
@@ -303,8 +375,14 @@ export class AccountsService {
   }
 
   private async getMetaAccountsForDashboard(filters?: { network?: string; brandId?: string }) {
-    const rows = await MetaAccountRepository.findAll({ brandId: filters?.brandId });
-    return rows.flatMap((acc: any) => {
+    const [rows, igRows, adRows] = await Promise.all([
+      MetaAccountRepository.findAll({ brandId: filters?.brandId }),
+      InstagramAccountRepository.findAll({ brandId: filters?.brandId }),
+      MetaAdAccountRepository.findAll({ brandId: filters?.brandId }),
+    ]);
+    const adByMetaAccount = new Map(adRows.map((ad: any) => [ad.meta_account_id, ad]));
+    const facebookRows = rows.map((acc: any) => {
+      const adAccount = adByMetaAccount.get(acc.id) as any;
       const facebook = {
         id: acc.page_id,
         brandId: acc.brandId,
@@ -314,8 +392,8 @@ export class AccountsService {
         username: undefined,
         avatar_url: null,
         parent_account_id: null,
-        ad_account_id: acc.ad_account_id,
-        ad_account_name: acc.ad_account_id,
+        ad_account_id: adAccount?.ad_account_id || acc.ad_account_id,
+        ad_account_name: adAccount?.name || acc.ad_account_id,
         access_token: acc.page_token,
         refresh_token: null,
         token_type: 'Bearer',
@@ -331,19 +409,75 @@ export class AccountsService {
         brand: acc.brand,
         token_status: acc.page_token_expires_at ? calcTokenStatus({ expires_at: acc.page_token_expires_at }) : 'no_expiry',
       };
-      const instagram = acc.ig_account_id ? [{
-        ...facebook,
-        id: acc.ig_account_id,
-        network: 'instagram',
-        external_id: acc.ig_account_id,
-        display_name: acc.ig_username ? `@${acc.ig_username}` : acc.ig_account_id,
-        username: acc.ig_username,
-        parent_account_id: acc.page_id,
-      }] : [];
-      if (filters?.network === 'instagram') return instagram;
-      if (filters?.network === 'facebook') return [facebook];
-      return [facebook, ...instagram];
+      return facebook;
     });
+    const instagramRows = igRows.map((acc: any) => ({
+      id: acc.id,
+      brandId: acc.brandId,
+      network: 'instagram',
+      external_id: acc.ig_user_id,
+      display_name: acc.display_name || (acc.username ? `@${acc.username}` : acc.ig_user_id),
+      username: acc.username,
+      avatar_url: acc.profile_picture_url,
+      parent_account_id: acc.page_id || null,
+      ad_account_id: null,
+      ad_account_name: null,
+      access_token: acc.access_token,
+      refresh_token: null,
+      token_type: 'Bearer',
+      scope: acc.scope,
+      expires_at: acc.expires_at,
+      refresh_expires_at: null,
+      source: acc.source || 'instagram_accounts',
+      needs_reconnect: acc.needs_reconnect,
+      sync_enabled: acc.sync_enabled,
+      last_synced_at: acc.last_synced_at,
+      connected_at: acc.connected_at,
+      updated_at: acc.updated_at,
+      brand: acc.brand_id ? {
+        id: acc.brand_id,
+        name: acc.brand_name,
+        slug: acc.brand_slug,
+        agency: acc.brand_agency,
+      } : null,
+      token_status: acc.expires_at ? calcTokenStatus({ expires_at: acc.expires_at, needs_reconnect: acc.needs_reconnect }) : 'no_expiry',
+    }));
+    const metaAdsRows = adRows.map((acc: any) => ({
+      id: acc.id,
+      brandId: acc.brandId,
+      network: 'meta_ads',
+      external_id: acc.ad_account_id,
+      display_name: acc.name || acc.ad_account_id,
+      username: undefined,
+      avatar_url: null,
+      parent_account_id: acc.page_id || null,
+      ad_account_id: acc.ad_account_id,
+      ad_account_name: acc.name || acc.ad_account_id,
+      access_token: acc.access_token,
+      refresh_token: null,
+      token_type: 'Bearer',
+      scope: acc.scope,
+      expires_at: acc.expires_at,
+      refresh_expires_at: null,
+      source: acc.source || 'meta_ad_accounts',
+      needs_reconnect: acc.needs_reconnect,
+      sync_enabled: acc.sync_enabled,
+      last_synced_at: acc.last_synced_at,
+      connected_at: acc.connected_at,
+      updated_at: acc.updated_at,
+      brand: acc.brand_id ? {
+        id: acc.brand_id,
+        name: acc.brand_name,
+        slug: acc.brand_slug,
+        agency: acc.brand_agency,
+      } : null,
+      token_status: acc.expires_at ? calcTokenStatus({ expires_at: acc.expires_at, needs_reconnect: acc.needs_reconnect }) : 'no_expiry',
+    }));
+
+    if (filters?.network === 'instagram') return instagramRows;
+    if (filters?.network === 'facebook') return facebookRows;
+    if (filters?.network === 'meta_ads') return metaAdsRows;
+    return [...facebookRows, ...instagramRows, ...metaAdsRows];
   }
 
   private matchAdAccount(pageName: string, adAccounts: MetaSdkAdAccount[]) {

@@ -2,6 +2,8 @@ import { config } from '../../core/config/env.config';
 import { logger } from '../../core/utils/logger';
 import { MetaAccountRepository } from './meta.account.repository';
 import { MetaSdkService } from './meta.sdk';
+import { InstagramAccountRepository } from './instagram-account.repository';
+import { MetaAdAccountRepository } from './meta-ad-account.repository';
 
 export interface BmPage {
   id: string;
@@ -85,6 +87,32 @@ export class MetaBmService {
       ad_account_id: params.adAccountId,
       scope:         'bm_system_user',
     });
+
+    const savedPage = await MetaAccountRepository.findByPageId(params.pageId);
+    if (params.igAccountId && savedPage) {
+      await InstagramAccountRepository.upsert({
+        brandId: params.brandId,
+        meta_account_id: savedPage.id,
+        ig_user_id: params.igAccountId,
+        username: params.igUsername,
+        display_name: params.igUsername ? `@${params.igUsername}` : params.igAccountId,
+        access_token: pageToken,
+        scope: 'bm_system_user',
+        source: 'bm_system_user',
+      });
+    }
+
+    if (params.adAccountId && savedPage) {
+      await MetaAdAccountRepository.upsert({
+        brandId: params.brandId,
+        meta_account_id: savedPage.id,
+        ad_account_id: params.adAccountId,
+        name: params.adAccountId,
+        access_token: this.token,
+        scope: 'bm_system_user',
+        source: 'bm_system_user',
+      });
+    }
 
     logger.info(`BM: página ${params.pageName} (${params.pageId}) asignada a brand ${params.brandId}`);
   }

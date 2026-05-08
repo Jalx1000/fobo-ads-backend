@@ -67,9 +67,6 @@ export const AnalyticsView = {
             <div class="flex items-center justify-between">
                 <div>
                     <h1 class="text-2xl font-bold text-gray-900 flex items-center gap-2">
-                        <span class="w-8 h-8 rounded-lg flex items-center justify-center text-white text-sm" style="background:${GA_COLOR}">
-                            <i class="fas fa-chart-line text-xs"></i>
-                        </span>
                         Google Analytics 4
                     </h1>
                     <p class="text-sm text-gray-400 mt-1">Métricas de tráfico web y conversiones desde GA4.</p>

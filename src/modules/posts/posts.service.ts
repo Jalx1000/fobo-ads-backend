@@ -3,6 +3,7 @@ import { logger } from '../../core/utils/logger';
 import { PostsTransformer } from './posts.transformer';
 import { PostsRepository } from './posts.repository';
 import { MetaAccountRepository } from '../meta/meta.account.repository';
+import { InstagramAccountRepository } from '../meta/instagram-account.repository';
 
 // Post insights only available for posts < 28 days old (Meta API limitation)
 const INSIGHTS_MAX_AGE_MS = 28 * 24 * 60 * 60 * 1000;
@@ -31,13 +32,12 @@ export class PostsService {
     logger.info(`Found ${fbAccounts.length} Facebook pages to sync${client ? ` for client "${client}"` : ''}`);
 
     if (!fbAccounts.length) {
-      logger.warn('No Facebook pages found. Connect pages via /cuentas first.');
-      return { pages_processed: 0, posts_processed: 0 };
+      logger.warn('No Facebook pages found. Will still try Instagram accounts from instagram_accounts.');
     }
 
     let totalProcessed = 0;
     const allPosts: any[] = [];
-    const syncedIgIds = new Set<string>(); // Tarea C: evitar duplicados de IG
+    const syncedIgIds = new Set<string>();
 
     // ── FACEBOOK + IG vinculado ────────────────────────────────────────
     for (const account of fbAccounts) {
@@ -65,24 +65,32 @@ export class PostsService {
         );
       }
 
-      // Instagram vinculado a esta página
-      const igId = account.ig_account_id || await this.getInstagramId(account.page_id, token);
-      if (igId) {
-        syncedIgIds.add(igId);
-        logger.info(`Processing IG ${igId} for ${account.page_name}`);
-        const igMedia = await this.getInstagramMedia(igId, token, startDate, endDate);
-        logger.info(`IG ${igId}: ${igMedia.length} media`);
+      totalProcessed++;
+      await new Promise(r => setTimeout(r, 150));
+    }
 
-        for (const media of igMedia) {
-          // Tarea B: métricas correctas por tipo de media
-          const insights = await this.getInstagramInsights(media.id, token, media.media_type);
-        allPosts.push(
-            PostsTransformer.normalizeInstagramPost(media, insights, account.page_name || account.page_id)
-          );
-        }
+    const igAccounts = await this.getInstagramAccountsForSync(client);
+    for (const account of igAccounts) {
+      if (!account.ig_user_id || syncedIgIds.has(account.ig_user_id)) continue;
+      if (!account.access_token) {
+        logger.warn(`Skipping IG ${account.ig_user_id}: no access_token stored`);
+        continue;
       }
 
-      totalProcessed++;
+      syncedIgIds.add(account.ig_user_id);
+      const clientName = account.page_name || account.brand_name || account.display_name || account.username || account.ig_user_id;
+      logger.info(`Processing IG ${account.ig_user_id} for ${clientName}`);
+      const igMedia = await this.getInstagramMedia(account.ig_user_id, account.access_token, startDate, endDate);
+      logger.info(`IG ${account.ig_user_id}: ${igMedia.length} media`);
+
+      for (const media of igMedia) {
+        const insights = await this.getInstagramInsights(media.id, account.access_token, media.media_type);
+        allPosts.push(
+          PostsTransformer.normalizeInstagramPost(media, insights, clientName)
+        );
+      }
+
+      await InstagramAccountRepository.updateLastSynced(account.id);
       await new Promise(r => setTimeout(r, 150));
     }
 
@@ -92,6 +100,24 @@ export class PostsService {
 
     logger.info(`Posts sync done: ${totalProcessed} FB pages, ${syncedIgIds.size} IG accounts, ${allPosts.length} total posts`);
     return { pages_processed: totalProcessed, ig_accounts_processed: syncedIgIds.size, posts_processed: allPosts.length };
+  }
+
+  async getClients(): Promise<string[]> {
+    const [pages, instagram] = await Promise.all([
+      MetaAccountRepository.listAll(),
+      InstagramAccountRepository.findAll(),
+    ]);
+    const clients = new Set<string>();
+    for (const page of pages as any[]) {
+      if (!String(page.page_id || '').startsWith('act_') && page.page_name) {
+        clients.add(page.page_name);
+      }
+    }
+    for (const account of instagram as any[]) {
+      const name = account.page_name || account.brand_name || account.display_name || account.username;
+      if (name) clients.add(name);
+    }
+    return [...clients].sort((a, b) => a.localeCompare(b));
   }
 
   // ── FACEBOOK ──────────────────────────────────────────────────────────
@@ -155,6 +181,17 @@ export class PostsService {
       logger.error(`Error fetching IG ID for page ${pageId}: ${message}`);
       return null;
     }
+  }
+
+  private async getInstagramAccountsForSync(client?: string) {
+    const rows = await InstagramAccountRepository.findAll();
+    if (!client) return rows;
+    const needle = client.toLowerCase();
+    return rows.filter((account: any) =>
+      [account.page_name, account.brand_name, account.display_name, account.username, account.ig_user_id]
+        .filter(Boolean)
+        .some((value: string) => value.toLowerCase() === needle)
+    );
   }
 
   private async getInstagramMedia(igId: string, token: string, since?: string, until?: string): Promise<any[]> {

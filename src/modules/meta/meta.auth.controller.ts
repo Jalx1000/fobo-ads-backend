@@ -85,9 +85,10 @@ export class MetaAuthController {
 
     try {
       const sessionId = await this.authService.handleCallback(code, pending.brandId);
-      logger.info(`MetaAuth: sesión lista para brand ${pending.brandId}, sesión ${sessionId}`);
-      // Redirige al frontend con la sesión para que el usuario elija páginas
-      res.redirect(`/marcas?selectPages=${sessionId}&brandId=${pending.brandId}`);
+      const pendingSession = this.authService.getPendingSession(sessionId);
+      await this.authService.confirmPages(sessionId, pendingSession?.pages.map(p => p.id) || []);
+      logger.info(`MetaAuth: activos Meta guardados para brand ${pending.brandId}`);
+      res.redirect(`/cuentas?metaConnected=1&brandId=${pending.brandId}`);
     } catch (e: any) {
       logger.error(`MetaAuth callback failed: ${e.message}`);
       res.redirect(`/marcas?error=${encodeURIComponent(e.message)}`);
@@ -106,9 +107,16 @@ export class MetaAuthController {
       return;
     }
     try {
-      // brandId es opcional — puede ser null cuando se llama desde /cuentas sin marca asignada
+      // brandId es opcional; cuando viene vacío se crean/actualizan marcas por nombre.
       const sessionId = await this.authService.handleSdkToken(accessToken, brandId ?? null);
-      res.json({ sessionId });
+      const pendingSession = this.authService.getPendingSession(sessionId);
+      const pageIds = pendingSession?.pages.map(p => p.id) || [];
+      await this.authService.confirmPages(sessionId, pageIds);
+      res.json({
+        success: true,
+        pages: pageIds.length,
+        adAccounts: pendingSession?.adAccounts.length || 0,
+      });
     } catch (e: any) {
       logger.error(`MetaAuth SDK token: ${e.message}`);
       res.status(500).json({ error: e.message });

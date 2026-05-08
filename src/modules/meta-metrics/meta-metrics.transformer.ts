@@ -113,6 +113,34 @@ export class MetaMetricsTransformer {
     }));
   }
 
+  static transformCountryInsights(rows: any[], clientName: string) {
+    return rows.map((row) => ({
+      source: 'meta',
+      client: clientName,
+      date: row.date_start || row.date_stop || '',
+      country: String(row.country || '').toUpperCase(),
+      device_platform: 'all',
+      impressions: numberValue(row.impressions),
+      reach: numberValue(row.reach),
+      clicks: numberValue(row.clicks),
+      spend: numberValue(row.spend),
+    }));
+  }
+
+  static transformDeviceInsights(rows: any[], clientName: string) {
+    return rows.map((row) => ({
+      source: 'meta',
+      client: clientName,
+      date: row.date_start || row.date_stop || '',
+      country: '',
+      device_platform: MetaMetricsTransformer.normalizeDevice(row.device_platform),
+      impressions: numberValue(row.impressions),
+      reach: numberValue(row.reach),
+      clicks: numberValue(row.clicks),
+      spend: numberValue(row.spend),
+    }));
+  }
+
   private static normalizeDevice(raw: string | undefined): string {
     if (!raw) return 'unknown';
     const value = raw.toLowerCase();

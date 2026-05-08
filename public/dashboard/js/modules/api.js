@@ -68,6 +68,17 @@ export class ApiService {
         return res.json();
     }
 
+    static async syncMetaMetrics(params) {
+        const res = await fetch('/meta-metrics/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+        return data;
+    }
+
     static async fetchTiktokMetrics(params) {
         const query = new URLSearchParams({
             client: params.client,

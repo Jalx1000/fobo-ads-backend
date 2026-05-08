@@ -94,13 +94,8 @@ export class MetricsController {
     try {
       const { client, source, type, status, start, end, page, limit } = req.query;
 
-      if (!client) {
-        res.status(400).json({ error: 'El parámetro client es obligatorio' });
-        return;
-      }
-
       const filters = {
-        client: client as string,
+        client: client && client !== 'all' ? client as string : undefined,
         source: source as string,
         type: type as string,
         status: status as string,

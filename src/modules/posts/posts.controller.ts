@@ -23,4 +23,14 @@ export class PostsController {
       res.status(500).json({ error: error.message || 'Internal Server Error' });
     }
   };
+
+  public clients = async (_req: Request, res: Response): Promise<void> => {
+    try {
+      const clients = await this.postsService.getClients();
+      res.status(200).json(clients);
+    } catch (error: any) {
+      logger.error(`Error in PostsController.clients: ${error.message}`);
+      res.status(500).json({ error: error.message || 'Internal Server Error' });
+    }
+  };
 }

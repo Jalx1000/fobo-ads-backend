@@ -1,5 +1,9 @@
 const NETWORKS = {
-  facebook:          { label: 'Meta (Facebook + Instagram)', color: '#1877F2', icon: 'fab fa-facebook',  bg: 'bg-blue-600'   },
+  facebook:          { label: 'Facebook Pages',              color: '#1877F2', icon: 'fab fa-facebook',  bg: 'bg-blue-600'   },
+  instagram:         { label: 'Instagram',                   color: '#E4405F', icon: 'fab fa-instagram', bg: 'bg-pink-600'   },
+  meta_ads:          { label: 'Meta Ads',                    color: '#0A66FF', icon: 'fas fa-rectangle-ad', bg: 'bg-blue-700' },
+  threads:           { label: 'Threads',                     color: '#111827', icon: 'fas fa-at',        bg: 'bg-gray-900'   },
+  whatsapp:          { label: 'WhatsApp',                    color: '#25D366', icon: 'fab fa-whatsapp',  bg: 'bg-green-500'  },
   tiktok:            { label: 'TikTok',                      color: '#000000', icon: 'fab fa-tiktok',    bg: 'bg-gray-900'   },
   tiktok_ads:        { label: 'TikTok Ads',                  color: '#000000', icon: 'fab fa-tiktok',    bg: 'bg-gray-900'   },
   google_ads:        { label: 'Google Ads',                  color: '#EA4335', icon: 'fab fa-google',    bg: 'bg-red-600'    },
@@ -25,7 +29,7 @@ export class AccountsView {
             <div class="flex items-center justify-between">
                 <div>
                     <h1 class="text-2xl font-bold text-gray-900">Cuentas Conectadas</h1>
-                    <p class="text-sm text-gray-400 mt-1">Conecta y gestiona cuentas. Meta se guarda en meta_accounts y alimenta /ads automáticamente.</p>
+                    <p class="text-sm text-gray-400 mt-1">Conecta y gestiona activos por plataforma. Meta se separa por Facebook, Instagram y cuentas publicitarias.</p>
                 </div>
             </div>
 
@@ -125,19 +129,15 @@ export class AccountsView {
         document.getElementById('sum-1').textContent = expiring;
         document.getElementById('sum-2').textContent = expired;
 
-        // Agrupar: instagram se muestra dentro de su facebook padre, no como sección propia
         const facebook = accounts.filter(a => a.network === 'facebook');
-        const tiktok   = accounts.filter(a => a.network === 'tiktok');
-        const igMap    = {};
-        accounts.filter(a => a.network === 'instagram').forEach(ig => {
-            if (ig.parent_account_id) igMap[ig.parent_account_id] = ig;
-        });
+        const instagram = accounts.filter(a => a.network === 'instagram');
+        const metaAds = accounts.filter(a => a.network === 'meta_ads');
+        const tiktok = accounts.filter(a => a.network === 'tiktok');
         
         const sections = document.getElementById('accSections');
         sections.innerHTML = '';
         
-        // Sección Meta
-        sections.appendChild(AccountsView._section('facebook', facebook, brands, igMap));
+        sections.appendChild(AccountsView._metaSection({ facebook, instagram, metaAds }, brands));
         // Sección TikTok
         sections.appendChild(AccountsView._section('tiktok', tiktok, brands, {}));
         // Sección Google Analytics
@@ -146,6 +146,53 @@ export class AccountsView {
         // Sección TikTok Ads
         const tiktok_ads = accounts.filter(a => a.network === 'tiktok_ads');
         sections.appendChild(AccountsView._section('tiktok_ads', tiktok_ads, brands, {}));
+    }
+
+    static _metaSection(groups, brands) {
+        const total = groups.facebook.length + groups.instagram.length + groups.metaAds.length;
+        const div = document.createElement('div');
+        div.className = 'bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden';
+        div.innerHTML = `
+            <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50" style="background: linear-gradient(135deg, #1877F210, white)">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm bg-blue-600">
+                        <i class="fab fa-facebook"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-bold text-gray-900 text-sm">Meta</h2>
+                        <p class="text-[10px] text-gray-400">${total} activo${total !== 1 ? 's' : ''} conectado${total !== 1 ? 's' : ''}</p>
+                    </div>
+                </div>
+                <button onclick="AccountsView.openAddModal('facebook')"
+                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-blue-600 transition-all hover:opacity-80">
+                    <i class="fas fa-plus text-[10px]"></i> Agregar Meta
+                </button>
+            </div>
+            <div class="p-5 space-y-5">
+                ${AccountsView._assetSubsection('facebook', groups.facebook, brands)}
+                ${AccountsView._assetSubsection('instagram', groups.instagram, brands)}
+                ${AccountsView._assetSubsection('meta_ads', groups.metaAds, brands)}
+                ${AccountsView._assetSubsection('threads', [], brands, 'No implementado todavía')}
+                ${AccountsView._assetSubsection('whatsapp', [], brands, 'Pendiente de integración')}
+            </div>`;
+        return div;
+    }
+
+    static _assetSubsection(network, accounts, brands, emptyLabel = 'Sin activos conectados') {
+        const net = NETWORKS[network] || NETWORKS.facebook;
+        return `
+            <div class="space-y-3">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <i class="${net.icon} text-sm" style="color:${net.color}"></i>
+                        <h3 class="text-xs font-bold text-gray-700 uppercase tracking-wide">${net.label}</h3>
+                        <span class="text-[10px] text-gray-400">${accounts.length}</span>
+                    </div>
+                </div>
+                ${accounts.length
+                    ? `<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">${accounts.map(a => AccountsView._card(a, brands, null)).join('')}</div>`
+                    : `<div class="rounded-xl border border-dashed border-gray-100 px-4 py-3 text-xs text-gray-400">${emptyLabel}</div>`}
+            </div>`;
     }
 
     static _section(network, accounts, brands, igMap) {
@@ -532,7 +579,7 @@ export class AccountsView {
             return;
         }
 
-        const SCOPES = 'pages_show_list,pages_read_engagement,pages_manage_metadata,read_insights,ads_read,business_management';
+        const SCOPES = 'pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_metadata,read_insights,instagram_basic,instagram_manage_insights,ads_read,business_management';
 
         // Paso 1: verificar estado actual de sesión de Facebook
         FB.getLoginStatus(function(statusResponse) {
@@ -579,7 +626,8 @@ export class AccountsView {
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error);
-            AccountsView._openOAuthPagePicker(data.sessionId);
+            AccountsView.toast(`✅ Meta conectado: ${data.pages || 0} páginas · ${data.adAccounts || 0} cuentas publicitarias`, 'green');
+            await AccountsView.load();
         } catch(e) {
             AccountsView.toast(`❌ ${e.message}`, 'red');
         }
