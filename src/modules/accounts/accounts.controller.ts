@@ -16,10 +16,7 @@ export class AccountsController {
         }),
         this.service.getAllBrands(),
       ]);
-      const metaAdAccounts = !network || network === 'facebook'
-        ? await this.service.getMetaAdAccounts().catch(() => [])
-        : [];
-      res.json({ accounts, brands, metaAdAccounts });
+      res.json({ accounts, brands });
     } catch (e: any) {
       logger.error(`AccountsController.getAll: ${e.message}`);
       res.status(500).json({ error: e.message });
@@ -64,18 +61,6 @@ export class AccountsController {
       const result = await this.service.refreshToken(id);
       res.json(result);
     } catch (e: any) { res.status(500).json({ error: e.message }); }
-  };
-
-  /** PATCH /accounts/:id/ad-account — body: { adAccountId } */
-  updateMetaAdAccount = async (req: Request, res: Response): Promise<void> => {
-    const id = req.params.id as string;
-    const { adAccountId } = req.body;
-    try {
-      await this.service.updateMetaAdAccount(id, adAccountId || null);
-      res.json({ success: true });
-    } catch (e: any) {
-      res.status(500).json({ error: e.message });
-    }
   };
 
   /** DELETE /accounts/:id */

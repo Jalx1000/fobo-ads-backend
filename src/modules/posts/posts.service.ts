@@ -2,7 +2,7 @@ import { createAxiosClient } from '../../core/utils/axios';
 import { logger } from '../../core/utils/logger';
 import { PostsTransformer } from './posts.transformer';
 import { PostsRepository } from './posts.repository';
-import { SocialAccountRepository } from '../accounts/accounts.repository';
+import { MetaAccountRepository } from '../meta/meta.account.repository';
 
 // Post insights only available for posts < 28 days old (Meta API limitation)
 const INSIGHTS_MAX_AGE_MS = 28 * 24 * 60 * 60 * 1000;
@@ -17,12 +17,14 @@ export class PostsService {
   async syncPosts(startDate?: string, endDate?: string, client?: string): Promise<any> {
     logger.info(`Starting posts sync — client: ${client ?? 'all'} | range: ${startDate ?? 'all'} → ${endDate ?? 'all'}`);
 
-    let fbAccounts = await SocialAccountRepository.findAll({ network: 'facebook' });
+    let fbAccounts = await MetaAccountRepository.listAll();
+    // Excluir registros sintéticos de solo ad account (page_id = act_xxx)
+    fbAccounts = fbAccounts.filter((a: any) => !String(a.page_id || '').startsWith('act_'));
 
     // Filter by client name when specified
     if (client) {
       fbAccounts = fbAccounts.filter(a =>
-        (a.display_name || '').toLowerCase() === client.toLowerCase()
+        (a.page_name || '').toLowerCase() === client.toLowerCase()
       );
     }
 
@@ -39,17 +41,17 @@ export class PostsService {
 
     // ── FACEBOOK + IG vinculado ────────────────────────────────────────
     for (const account of fbAccounts) {
-      const token = (account as any).access_token;
+      const token = (account as any).page_token;
       if (!token) {
-        logger.warn(`Skipping ${account.display_name}: no access_token stored`);
+        logger.warn(`Skipping ${account.page_name}: no page_token stored`);
         continue;
       }
 
-      logger.info(`Processing page: ${account.display_name} (${account.external_id})`);
+      logger.info(`Processing page: ${account.page_name} (${account.page_id})`);
 
       // Facebook posts
-      const fbPosts = await this.getFacebookPosts(account.external_id, token, startDate, endDate);
-      logger.info(`Page ${account.display_name}: ${fbPosts.length} FB posts`);
+      const fbPosts = await this.getFacebookPosts(account.page_id, token, startDate, endDate);
+      logger.info(`Page ${account.page_name}: ${fbPosts.length} FB posts`);
 
       for (const post of fbPosts) {
         // Tarea A: solo llamar insights para posts recientes (< 28 días)
@@ -59,66 +61,29 @@ export class PostsService {
           : [];
 
         allPosts.push(
-          PostsTransformer.normalizeFacebookPost(post, insights, account.display_name || account.external_id)
+          PostsTransformer.normalizeFacebookPost(post, insights, account.page_name || account.page_id)
         );
       }
 
       // Instagram vinculado a esta página
-      const igId = await this.getInstagramId(account.external_id, token);
+      const igId = account.ig_account_id || await this.getInstagramId(account.page_id, token);
       if (igId) {
         syncedIgIds.add(igId);
-        logger.info(`Processing IG ${igId} for ${account.display_name}`);
+        logger.info(`Processing IG ${igId} for ${account.page_name}`);
         const igMedia = await this.getInstagramMedia(igId, token, startDate, endDate);
         logger.info(`IG ${igId}: ${igMedia.length} media`);
 
         for (const media of igMedia) {
           // Tarea B: métricas correctas por tipo de media
           const insights = await this.getInstagramInsights(media.id, token, media.media_type);
-          allPosts.push(
-            PostsTransformer.normalizeInstagramPost(media, insights, account.display_name || account.external_id)
+        allPosts.push(
+            PostsTransformer.normalizeInstagramPost(media, insights, account.page_name || account.page_id)
           );
         }
       }
 
       totalProcessed++;
       await new Promise(r => setTimeout(r, 150));
-    }
-
-    // ── TAREA C: Instagram accounts de SocialAccount no procesados aún ─
-    let igAccounts = await SocialAccountRepository.findAll({ network: 'instagram' });
-    if (client) {
-      igAccounts = igAccounts.filter(a =>
-        (a.display_name || '').toLowerCase().includes(client.toLowerCase()) ||
-        (a.username || '').toLowerCase().includes(client.toLowerCase())
-      );
-    }
-    for (const igAccount of igAccounts) {
-      if (syncedIgIds.has(igAccount.external_id)) continue; // ya procesado via FB page
-
-      if (!igAccount.parent_account_id) {
-        logger.warn(`IG account ${igAccount.display_name}: no parent_account_id, skipping`);
-        continue;
-      }
-
-      const parentFB = await SocialAccountRepository.findById(igAccount.parent_account_id);
-      const token = parentFB ? (parentFB as any).access_token : null;
-      if (!token) {
-        logger.warn(`IG account ${igAccount.display_name}: parent FB token not found`);
-        continue;
-      }
-
-      logger.info(`Processing standalone IG: ${igAccount.display_name} (${igAccount.external_id})`);
-      const igMedia = await this.getInstagramMedia(igAccount.external_id, token, startDate, endDate);
-      logger.info(`IG ${igAccount.display_name}: ${igMedia.length} media`);
-
-      for (const media of igMedia) {
-        const insights = await this.getInstagramInsights(media.id, token, media.media_type);
-        allPosts.push(
-          PostsTransformer.normalizeInstagramPost(media, insights, igAccount.display_name || igAccount.external_id)
-        );
-      }
-
-      syncedIgIds.add(igAccount.external_id);
     }
 
     if (allPosts.length > 0) {

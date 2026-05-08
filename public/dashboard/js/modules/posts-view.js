@@ -178,7 +178,8 @@ export const PostsView = {
             </div>
         `;
         document.getElementById('syncPostsBtn').addEventListener('click', () => {
-            PostsView._syncPosts(start, end);
+            const client = document.getElementById('clientFilter')?.value || '';
+            PostsView._syncPosts(start, end, client);
         });
     },
 

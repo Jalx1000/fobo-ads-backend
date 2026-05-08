@@ -13,6 +13,16 @@ export interface MetaAccountData {
 }
 
 export class MetaAccountRepository {
+  static async findAll(filters?: { brandId?: string }) {
+    return prisma.metaAccount.findMany({
+      where: {
+        ...(filters?.brandId ? { brandId: filters.brandId } : {}),
+      },
+      include: { brand: { select: { id: true, name: true, slug: true, agency: true } } },
+      orderBy: [{ brand: { name: 'asc' } }, { page_name: 'asc' }],
+    });
+  }
+
   static async findByBrand(brandId: string) {
     return prisma.metaAccount.findMany({ where: { brandId } });
   }

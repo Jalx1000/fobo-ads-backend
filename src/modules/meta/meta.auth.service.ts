@@ -2,8 +2,8 @@ import axios from 'axios';
 import { config } from '../../core/config/env.config';
 import { logger } from '../../core/utils/logger';
 import { MetaAccountRepository } from './meta.account.repository';
-import { SocialAccountRepository } from '../accounts/accounts.repository';
 import { MetaSdkService, MetaSdkAdAccount } from './meta.sdk';
+import { MetaBrandResolver } from './meta.brand-resolver';
 
 const GRAPH_BASE = `https://graph.facebook.com/${config.META_API_VERSION}`;
 
@@ -15,6 +15,7 @@ export interface PendingPageSession {
   brandId: string;
   adAccountId?: string;
   adAccounts: MetaSdkAdAccount[];
+  userToken: string;
   tokenExpiresAt: Date;
   pages: Array<{
     id: string;
@@ -111,14 +112,9 @@ export class MetaAuthService {
       brandId,
       adAccountId,
       adAccounts,
+      userToken: longToken,
       tokenExpiresAt,
-      pages: rawPages.map((p: any) => ({
-        id:            p.id,
-        name:          p.name,
-        access_token:  p.access_token,
-        ig_account_id: p.instagram_business_account?.id,
-        ig_username:   p.instagram_business_account?.username,
-      })),
+      pages: this.buildPendingPages(rawPages, adAccounts, longToken),
       createdAt: Date.now(),
     });
 
@@ -167,14 +163,9 @@ export class MetaAuthService {
       brandId: brandId ?? '',
       adAccountId,
       adAccounts,
+      userToken: longToken,
       tokenExpiresAt,
-      pages: rawPages.map((p: any) => ({
-        id:            p.id,
-        name:          p.name,
-        access_token:  p.access_token,
-        ig_account_id: p.instagram_business_account?.id,
-        ig_username:   p.instagram_business_account?.username,
-      })),
+      pages: this.buildPendingPages(rawPages, adAccounts, longToken),
       createdAt: Date.now(),
     });
 
@@ -209,82 +200,52 @@ export class MetaAuthService {
     const chosenPages = session.pages.filter(p => selectedPageIds.includes(p.id));
     if (!chosenPages.length) throw new Error('Ninguna página seleccionada es válida.');
 
-    const hasBrand = !!session.brandId;
-
-    if (hasBrand) {
-      // Con marca → guardar en MetaAccount (flujo desde /marcas)
+    if (session.brandId) {
       const existing = await MetaAccountRepository.findByBrand(session.brandId);
       for (const acc of existing) {
         await MetaAccountRepository.delete(acc.id);
       }
-      for (const page of chosenPages) {
-        await MetaAccountRepository.upsert({
-          brandId:               session.brandId,
-          page_id:               page.id,
-          page_name:             page.name,
-          page_token:            page.access_token,
-          page_token_expires_at: session.tokenExpiresAt,
-          ig_account_id:         page.ig_account_id,
-          ig_username:           page.ig_username,
-          ad_account_id:         session.adAccountId,
-          scope: 'oauth',
-        });
-        await SocialAccountRepository.upsert({
-          brandId:         session.brandId,
-          network:         'facebook',
-          external_id:     page.id,
-          display_name:    page.name,
-          access_token:    page.access_token,
-          expires_at:      session.tokenExpiresAt,
-          source:          'oauth',
-          ad_account_id:   session.adAccountId,
-          ad_account_name: session.adAccounts.find(account => account.id === session.adAccountId)?.name,
-        });
-        if (page.ig_account_id) {
-          const fbAcc = await SocialAccountRepository.findByNetworkAndExternalId('facebook', page.id);
-          await SocialAccountRepository.upsert({
-            brandId:           session.brandId,
-            network:           'instagram',
-            external_id:       page.ig_account_id,
-            display_name:      page.ig_username ? `@${page.ig_username}` : page.ig_account_id,
-            username:          page.ig_username,
-            access_token:      page.access_token,
-            expires_at:        session.tokenExpiresAt,
-            source:            'oauth',
-            parent_account_id: fbAcc?.id,
-          });
-        }
-        logger.info(`MetaAuth: página confirmada (MetaAccount) → ${page.name} para brand ${session.brandId}`);
-      }
-    } else {
-      // Sin marca → guardar en SocialAccount (flujo desde /cuentas)
-      for (const page of chosenPages) {
-        await SocialAccountRepository.upsert({
-          network:      'facebook',
-          external_id:  page.id,
-          display_name: page.name,
-          access_token: page.access_token,
-          expires_at:   session.tokenExpiresAt,
-          source:       'oauth',
-          ad_account_id: session.adAccountId,
-          ad_account_name: session.adAccounts.find(account => account.id === session.adAccountId)?.name,
-        });
-        // Instagram vinculado
-        if (page.ig_account_id) {
-          const fbAcc = await SocialAccountRepository.findByNetworkAndExternalId('facebook', page.id);
-          await SocialAccountRepository.upsert({
-            network:           'instagram',
-            external_id:       page.ig_account_id,
-            display_name:      page.ig_username ? `@${page.ig_username}` : page.ig_account_id,
-            username:          page.ig_username,
-            access_token:      page.access_token,
-            expires_at:        session.tokenExpiresAt,
-            source:            'oauth',
-            parent_account_id: fbAcc?.id,
-          });
-        }
-        logger.info(`MetaAuth: página confirmada (SocialAccount) → ${page.name}`);
-      }
+    }
+
+    const usedAdAccounts = new Set<string>();
+    for (const page of chosenPages) {
+      const brand = session.brandId
+        ? { id: session.brandId }
+        : await MetaBrandResolver.ensureBrand(page.name);
+      const adAccount = this.matchAdAccount(page.name, session.adAccounts) || (
+        session.adAccounts.length === 1 ? session.adAccounts[0] : undefined
+      );
+      if (adAccount?.id) usedAdAccounts.add(adAccount.id);
+
+      await MetaAccountRepository.upsert({
+        brandId:               brand.id,
+        page_id:               page.id,
+        page_name:             page.name,
+        page_token:            page.access_token,
+        page_token_expires_at: session.tokenExpiresAt,
+        ig_account_id:         page.ig_account_id,
+        ig_username:           page.ig_username,
+        ad_account_id:         adAccount?.id || session.adAccountId,
+        scope: 'oauth',
+      });
+      logger.info(`MetaAuth: página confirmada (MetaAccount) → ${page.name}`);
+    }
+
+    for (const adAccount of session.adAccounts) {
+      if (usedAdAccounts.has(adAccount.id)) continue;
+      const existing = await MetaAccountRepository.findByPageId(adAccount.id);
+      const brand = existing
+        ? { id: existing.brandId }
+        : await MetaBrandResolver.ensureBrand(adAccount.name || adAccount.id);
+      await MetaAccountRepository.upsert({
+        brandId: brand.id,
+        page_id: adAccount.id,
+        page_name: adAccount.name || adAccount.id,
+        page_token: session.userToken,
+        page_token_expires_at: session.tokenExpiresAt,
+        ad_account_id: adAccount.id,
+        scope: 'oauth_ad_account',
+      });
     }
 
     pendingPageSessions.delete(sessionId);
@@ -343,5 +304,36 @@ export class MetaAuthService {
     const accounts = await new MetaSdkService(userToken).getBusinessAdAccounts(config.META_BUSINESS_MANAGER_ID);
     // Por ahora solo se autoasigna si el BM expone una única cuenta. Si hay varias, se elige en /cuentas.
     return accounts.length === 1 ? accounts[0].id : undefined;
+  }
+
+  private matchAdAccount(pageName: string, adAccounts: MetaSdkAdAccount[]) {
+    const normalize = (value?: string) => (value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+    const pageKey = normalize(pageName);
+    return adAccounts.find((account) => {
+      const accountKey = normalize(account.name || account.id);
+      return accountKey === pageKey || accountKey.includes(pageKey) || pageKey.includes(accountKey);
+    });
+  }
+
+  private buildPendingPages(rawPages: any[], adAccounts: MetaSdkAdAccount[], userToken: string) {
+    if (rawPages.length) {
+      return rawPages.map((p: any) => ({
+        id:            p.id,
+        name:          p.name,
+        access_token:  p.access_token,
+        ig_account_id: p.instagram_business_account?.id,
+        ig_username:   p.instagram_business_account?.username,
+      }));
+    }
+
+    return adAccounts.map((account) => ({
+      id: account.id,
+      name: account.name || account.id,
+      access_token: userToken,
+    }));
   }
 }

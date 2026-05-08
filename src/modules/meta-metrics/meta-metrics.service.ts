@@ -3,7 +3,6 @@ import { logger } from '../../core/utils/logger';
 import { MetricGeoRepository } from '../metrics/metrics.geo.repository';
 import { MetaAccountRepository } from '../meta/meta.account.repository';
 import { MetaAuthService } from '../meta/meta.auth.service';
-import { SocialAccountRepository } from '../accounts/accounts.repository';
 import { MetaMetricsRepository } from './meta-metrics.repository';
 import { MetaMetricsTransformer } from './meta-metrics.transformer';
 
@@ -44,8 +43,6 @@ interface MetaSyncAccount {
   page_id: string;
   page_name?: string | null;
   ad_account_id?: string | null;
-  access_token?: string | null;
-  source: 'meta_accounts' | 'social_accounts';
 }
 
 function normalizeAdAccountId(id: string) {
@@ -79,9 +76,7 @@ export class MetaMetricsService {
 
     for (const account of accounts) {
       if (!account.ad_account_id) continue;
-      const token = account.source === 'meta_accounts'
-        ? await this.authService.getValidPageToken(account.page_id)
-        : account.access_token;
+      const token = await this.authService.getValidPageToken(account.page_id);
       if (!token) continue;
       const clientName = account.page_name || brandId;
 
@@ -89,7 +84,7 @@ export class MetaMetricsService {
         const adsData = await this.fetchAdInsights(account.ad_account_id, token, start, end);
         const transformed = MetaMetricsTransformer.transformAds(adsData, {
           brandId: account.brandId,
-          metaAccountId: account.source === 'meta_accounts' ? account.id : null,
+          metaAccountId: account.id,
           adAccountId: account.ad_account_id,
           clientName,
         });
@@ -107,11 +102,7 @@ export class MetaMetricsService {
         logger.error(`[meta-metrics] Geo sync fallo para ${clientName} (${account.ad_account_id}): ${error.message}`);
       }
 
-      if (account.source === 'meta_accounts') {
-        await MetaAccountRepository.updateLastSynced(account.id);
-      } else {
-        await SocialAccountRepository.updateLastSynced(account.id);
-      }
+      await MetaAccountRepository.updateLastSynced(account.id);
       await new Promise(resolve => setTimeout(resolve, 150));
     }
 
@@ -244,7 +235,7 @@ export class MetaMetricsService {
     if (agency && agency !== 'all') where.agency = agency;
     const brands = await prisma.brand.findMany({
       where,
-      include: { metaAccounts: true, socialAccounts: { where: { network: 'facebook' } } },
+      include: { metaAccounts: true },
       orderBy: [{ agency: 'asc' }, { name: 'asc' }],
     });
 
@@ -253,8 +244,8 @@ export class MetaMetricsService {
       slug: brand.slug,
       name: brand.name,
       agency: brand.agency,
-      metaAccountCount: this.countBrandAccounts(brand),
-      lastSyncedAt: [...brand.metaAccounts, ...brand.socialAccounts]
+      metaAccountCount: brand.metaAccounts.length,
+      lastSyncedAt: brand.metaAccounts
         .map((account: any) => account.last_synced_at)
         .filter(Boolean)
         .sort()
@@ -271,7 +262,7 @@ export class MetaMetricsService {
 
     const brands = await prisma.brand.findMany({
       where,
-      include: { metaAccounts: true, socialAccounts: { where: { network: 'facebook' } } },
+      include: { metaAccounts: true },
       orderBy: { name: 'asc' },
     });
 
@@ -279,10 +270,7 @@ export class MetaMetricsService {
       throw new Error(`Marca "${params.brandId}" no encontrada`);
     }
 
-    const accounts = brands.flatMap((brand: any) => [
-      ...brand.metaAccounts,
-      ...brand.socialAccounts.map((account: any) => ({ ...account, page_name: account.display_name })),
-    ]);
+    const accounts = brands.flatMap((brand: any) => brand.metaAccounts);
     const clients = accounts.map((account: any) => account.page_name).filter(Boolean);
     return {
       brands,
@@ -329,42 +317,12 @@ export class MetaMetricsService {
   }
 
   private async getBrandMetaSyncAccounts(brandId: string): Promise<MetaSyncAccount[]> {
-    const [metaAccounts, socialAccounts] = await Promise.all([
-      MetaAccountRepository.findByBrand(brandId),
-      SocialAccountRepository.findAll({ network: 'facebook', brandId }),
-    ]);
-
-    const byPage = new Map<string, MetaSyncAccount>();
-    for (const account of metaAccounts) {
-      byPage.set(account.page_id, {
-        id: account.id,
-        brandId: account.brandId,
-        page_id: account.page_id,
-        page_name: account.page_name,
-        ad_account_id: account.ad_account_id,
-        source: 'meta_accounts',
-      });
-    }
-    for (const account of socialAccounts) {
-      if (!byPage.has(account.external_id)) {
-        byPage.set(account.external_id, {
-          id: account.id,
-          brandId: account.brandId!,
-          page_id: account.external_id,
-          page_name: account.display_name,
-          ad_account_id: account.ad_account_id,
-          access_token: account.access_token,
-          source: 'social_accounts',
-        });
-      }
-    }
-    return Array.from(byPage.values());
-  }
-
-  private countBrandAccounts(brand: any): number {
-    const pages = new Set<string>();
-    for (const account of brand.metaAccounts || []) pages.add(account.page_id);
-    for (const account of brand.socialAccounts || []) pages.add(account.external_id);
-    return pages.size;
+    return (await MetaAccountRepository.findByBrand(brandId)).map((account: any) => ({
+      id: account.id,
+      brandId: account.brandId,
+      page_id: account.page_id,
+      page_name: account.page_name,
+      ad_account_id: account.ad_account_id,
+    }));
   }
 }

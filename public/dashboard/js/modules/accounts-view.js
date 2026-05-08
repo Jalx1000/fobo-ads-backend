@@ -25,7 +25,7 @@ export class AccountsView {
             <div class="flex items-center justify-between">
                 <div>
                     <h1 class="text-2xl font-bold text-gray-900">Cuentas Conectadas</h1>
-                    <p class="text-sm text-gray-400 mt-1">Conecta y gestiona las cuentas de redes sociales. Asígnalas a marcas para ver sus métricas.</p>
+                    <p class="text-sm text-gray-400 mt-1">Conecta y gestiona cuentas. Meta se guarda en meta_accounts y alimenta /ads automáticamente.</p>
                 </div>
             </div>
 
@@ -109,14 +109,14 @@ export class AccountsView {
             }
 
             const allAccounts = [...(accData.accounts || []), ...gaAccounts];
-            AccountsView._render(allAccounts, accData.brands || [], accData.metaAdAccounts || []);
+            AccountsView._render(allAccounts, accData.brands || []);
         } catch(e) {
             document.getElementById('accSections').innerHTML =
                 `<div class="text-center py-12 text-red-500">Error cargando cuentas: ${e.message}</div>`;
         }
     }
 
-    static _render(accounts, brands, metaAdAccounts = []) {
+    static _render(accounts, brands) {
         // Calcular resumen
         const active   = accounts.filter(a => a.token_status === 'valid' || a.token_status === 'no_expiry').length;
         const expiring = accounts.filter(a => a.token_status === 'expiring_soon').length;
@@ -137,18 +137,18 @@ export class AccountsView {
         sections.innerHTML = '';
         
         // Sección Meta
-        sections.appendChild(AccountsView._section('facebook', facebook, brands, igMap, metaAdAccounts));
+        sections.appendChild(AccountsView._section('facebook', facebook, brands, igMap));
         // Sección TikTok
-        sections.appendChild(AccountsView._section('tiktok', tiktok, brands, {}, metaAdAccounts));
+        sections.appendChild(AccountsView._section('tiktok', tiktok, brands, {}));
         // Sección Google Analytics
         const googleAnalytics = accounts.filter(a => a.network === 'google_analytics');
-        sections.appendChild(AccountsView._section('google_analytics', googleAnalytics, brands, {}, metaAdAccounts));
+        sections.appendChild(AccountsView._section('google_analytics', googleAnalytics, brands, {}));
         // Sección TikTok Ads
         const tiktok_ads = accounts.filter(a => a.network === 'tiktok_ads');
-        sections.appendChild(AccountsView._section('tiktok_ads', tiktok_ads, brands, {}, metaAdAccounts));
+        sections.appendChild(AccountsView._section('tiktok_ads', tiktok_ads, brands, {}));
     }
 
-    static _section(network, accounts, brands, igMap, metaAdAccounts = []) {
+    static _section(network, accounts, brands, igMap) {
         const net = NETWORKS[network] || NETWORKS.facebook;
         const div = document.createElement('div');
         div.className = 'bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden';
@@ -182,12 +182,12 @@ export class AccountsView {
                                <i class="fas fa-plus text-xs"></i> Conectar primera cuenta
                            </button>
                        </div>`
-                    : accounts.map(a => AccountsView._card(a, brands, igMap[a.id], metaAdAccounts)).join('')}
+                    : accounts.map(a => AccountsView._card(a, brands, igMap[a.id])).join('')}
             </div>`;
         return div;
     }
 
-    static _card(acc, brands, igAccount, metaAdAccounts = []) {
+    static _card(acc, brands, igAccount) {
         const net    = NETWORKS[acc.network] || NETWORKS.facebook;
         const status = TOKEN_STATUS[acc.token_status] || TOKEN_STATUS.no_expiry;
         const expires = acc.expires_at
@@ -197,14 +197,6 @@ export class AccountsView {
         const brandOptions = `
             <option value="">Sin asignar</option>
             ${brands.map(b => `<option value="${b.id}" ${acc.brandId === b.id ? 'selected' : ''}>${b.name}</option>`).join('')}`;
-
-        const adAccountOptions = `
-            <option value="">Sin cuenta publicitaria</option>
-            ${metaAdAccounts.map(a => {
-                const id = a.id || a.account_id;
-                const label = `${a.name || id}${a.account_id ? ` · ${a.account_id}` : ''}`;
-                return `<option value="${id}" ${acc.ad_account_id === id ? 'selected' : ''}>${label}</option>`;
-            }).join('')}`;
 
         const syncLabel = acc.last_synced_at
             ? 'Sync: ' + new Date(acc.last_synced_at).toLocaleDateString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })
@@ -245,12 +237,9 @@ export class AccountsView {
 
             <!-- Ad account -->
             ${acc.network === 'facebook' ? `
-            <div class="space-y-1">
-                <label class="text-[10px] font-bold text-gray-400 uppercase">Cuenta publicitaria para /ads</label>
-                <select onchange="AccountsView.assignAdAccount('${acc.id}', this.value)"
-                        class="w-full text-xs font-semibold text-gray-700 border border-gray-100 bg-gray-50 rounded-xl px-3 py-2 focus:ring-1 focus:ring-blue-200">
-                    ${adAccountOptions}
-                </select>
+            <div class="flex items-center gap-2 text-[10px] text-gray-400">
+                <i class="fas fa-rectangle-ad text-gray-300"></i>
+                <span class="font-mono">${acc.ad_account_id || 'Sin cuenta publicitaria detectada'}</span>
             </div>` : ''}
             ${acc.network !== 'facebook' && acc.ad_account_id ? `
             <div class="flex items-center gap-2 text-[10px] text-gray-400">
@@ -262,10 +251,14 @@ export class AccountsView {
             <div class="flex items-center justify-between gap-3 pt-1 border-t border-gray-50">
                 <div class="flex items-center gap-2 min-w-0">
                     <label class="text-[10px] font-bold text-gray-400 uppercase flex-shrink-0">Marca</label>
+                    ${acc.network === 'facebook' ? `
+                    <span class="text-xs font-semibold text-gray-700 truncate max-w-[160px]">${acc.brand?.name || 'Auto'}</span>
+                    ` : `
                     <select onchange="AccountsView.assignBrand('${acc.id}', this.value)"
                             class="text-xs font-semibold text-gray-700 border-0 bg-transparent focus:ring-0 cursor-pointer truncate max-w-[160px]">
                         ${brandOptions}
                     </select>
+                    `}
                 </div>
                 <span class="text-[10px] text-gray-400 flex-shrink-0">${syncLabel}</span>
             </div>
@@ -288,7 +281,7 @@ export class AccountsView {
 
             <!-- Acciones -->
             <div class="flex gap-2 flex-wrap">
-                <button onclick="AccountsView.syncAccount('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}', '${acc.client ?? ''}', '${acc.brandId || ''}', this)"
+                <button onclick="AccountsView.syncAccount('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}', '${acc.client ?? ''}', this)"
                         class="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 transition-all">
                     <i class="fas fa-sync-alt text-[9px]"></i> Sync
                 </button>
@@ -349,20 +342,6 @@ export class AccountsView {
         }
     }
 
-    static async assignAdAccount(accountId, adAccountId) {
-        try {
-            const res = await fetch(`/accounts/${accountId}/ad-account`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ adAccountId }),
-            });
-            if (!res.ok) throw new Error((await res.json()).error);
-            AccountsView.toast(adAccountId ? '✅ Cuenta publicitaria vinculada' : 'Cuenta publicitaria removida', adAccountId ? 'green' : 'gray');
-        } catch(e) {
-            AccountsView.toast(`❌ ${e.message}`, 'red');
-        }
-    }
-
     static async refreshToken(accountId, btn) {
         btn.disabled = true;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin text-[9px]"></i> Renovando...';
@@ -379,7 +358,7 @@ export class AccountsView {
         }
     }
 
-    static async syncAccount(accountId, network, googleUserId, propertyId, brandId, btn) {
+    static async syncAccount(accountId, network, googleUserId, propertyId, btn) {
         const today = new Date().toISOString().slice(0,10);
         const start = new Date(Date.now() - 30*86400000).toISOString().slice(0,10);
         btn.disabled = true;
@@ -403,16 +382,10 @@ export class AccountsView {
                         body: JSON.stringify({ accountId, start, end: today }),
                     });
                 } else {
-                    if (!brandId) {
-                        AccountsView.toast('Asigna una marca antes de sincronizar Meta Ads', 'red');
-                        btn.disabled = false;
-                        btn.innerHTML = '<i class="fas fa-sync-alt text-[9px]"></i> Sync';
-                        return;
-                    }
                     res = await fetch('/meta-metrics/sync', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ brandId, start, end: today }),
+                        body: JSON.stringify({ start, end: today }),
                     });
                 }
             }

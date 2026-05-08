@@ -2,7 +2,6 @@ import { config } from '../../core/config/env.config';
 import { logger } from '../../core/utils/logger';
 import { MetaAccountRepository } from './meta.account.repository';
 import { MetaSdkService } from './meta.sdk';
-import { SocialAccountRepository } from '../accounts/accounts.repository';
 
 export interface BmPage {
   id: string;
@@ -86,30 +85,6 @@ export class MetaBmService {
       ad_account_id: params.adAccountId,
       scope:         'bm_system_user',
     });
-
-    await SocialAccountRepository.upsert({
-      brandId:         params.brandId,
-      network:         'facebook',
-      external_id:     params.pageId,
-      display_name:    params.pageName,
-      access_token:    pageToken,
-      source:          'bm_system_user',
-      ad_account_id:   params.adAccountId,
-    });
-
-    if (params.igAccountId) {
-      const fbAccount = await SocialAccountRepository.findByNetworkAndExternalId('facebook', params.pageId);
-      await SocialAccountRepository.upsert({
-        brandId:           params.brandId,
-        network:           'instagram',
-        external_id:       params.igAccountId,
-        display_name:      params.igUsername ? `@${params.igUsername}` : params.igAccountId,
-        username:          params.igUsername,
-        access_token:      pageToken,
-        source:            'bm_system_user',
-        parent_account_id: fbAccount?.id,
-      });
-    }
 
     logger.info(`BM: página ${params.pageName} (${params.pageId}) asignada a brand ${params.brandId}`);
   }

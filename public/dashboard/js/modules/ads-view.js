@@ -292,6 +292,7 @@ export const AdsView = {
 
     document.getElementById('btnLoadReport').addEventListener('click', () => AdsView._loadReport());
     document.getElementById('agencyFilter').addEventListener('change', () => AdsView._filterBrands());
+    await AdsView._loadReport();
   },
 
   _loadBrands: async () => {
