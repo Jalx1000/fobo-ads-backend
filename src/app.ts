@@ -11,6 +11,7 @@ import { TiktokController } from './modules/tiktok/tiktok.controller';
 import { TiktokAuthController } from './modules/tiktok/tiktok.auth.controller';
 import { TiktokBusinessAuthController } from './modules/tiktok-business/tiktok-business.auth.controller';
 import { TiktokBusinessController } from './modules/tiktok-business/tiktok-business.controller';
+import { TiktokBusinessMetricsController } from './modules/tiktok-business-metrics/tiktok-metrics.controller';
 import { MetricsController } from './modules/metrics/metrics.controller';
 import { MetricsGeoController } from './modules/metrics/metrics.geo.controller';
 import { PostsController } from './modules/posts/posts.controller';
@@ -40,6 +41,7 @@ export const createApp = async (): Promise<Application> => {
   const tiktokAuthController = new TiktokAuthController();
   const tiktokBusinessAuthController = new TiktokBusinessAuthController();
   const tiktokBusinessController = new TiktokBusinessController();
+  const tiktokBusinessMetricsController = new TiktokBusinessMetricsController();
   const metricsController = new MetricsController();
   const metricsGeoController = new MetricsGeoController();
   const postsController = new PostsController();
@@ -99,8 +101,16 @@ export const createApp = async (): Promise<Application> => {
   app.get('/tiktok-business/auth', tiktokBusinessAuthController.login);
   app.get('/auth/tiktok-account-holder/callback', tiktokBusinessAuthController.callback);
   app.get('/tiktok-business/accounts', tiktokBusinessController.accounts);
-  app.post('/tiktok-business/sync', tiktokBusinessController.sync);
-  app.post('/tiktok-business/cron/daily', tiktokBusinessController.cronDaily);
+  app.post('/tiktok-business/sync', tiktokBusinessMetricsController.sync);
+  app.post('/tiktok-business/cron/daily', tiktokBusinessMetricsController.cronDaily);
+
+  // TikTok Business Metrics (tabla dedicada tiktok_business_metrics)
+  app.get('/tiktok-business-metrics', tiktokBusinessMetricsController.getMetrics);
+  app.get('/tiktok-business-metrics/summary', tiktokBusinessMetricsController.getSummary);
+  app.get('/tiktok-business-metrics/daily', tiktokBusinessMetricsController.getDaily);
+  app.get('/tiktok-business-metrics/campaigns', tiktokBusinessMetricsController.getCampaigns);
+  app.post('/tiktok-business-metrics/sync', tiktokBusinessMetricsController.sync);
+  app.post('/tiktok-business-metrics/cron/daily', tiktokBusinessMetricsController.cronDaily);
 
   // TikTok Cron (sync diaria de perfiles vinculados)
   app.post('/tiktok/cron/daily', tiktokController.runDailyCron);
@@ -145,7 +155,7 @@ export const createApp = async (): Promise<Application> => {
   // Servir el Dashboard para cualquier ruta que no sea de API
   const dashboardPath = path.join(__dirname, '../public/dashboard/index.html');
   
-  app.get(['/', '/ads', '/publicaciones', '/tiktok', '/marcas', '/cuentas'], (req, res) => {
+  app.get(['/', '/ads', '/publicaciones', '/tiktok', '/tiktok-ads', '/marcas', '/cuentas'], (req, res) => {
     res.sendFile(dashboardPath);
   });
 

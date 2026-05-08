@@ -57,15 +57,54 @@ export class ApiService {
     }
 
     static async syncTiktokBusiness(params) {
-        const res = await fetch('/tiktok-business/sync', {
+        const res = await fetch('/tiktok-business-metrics/sync', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(params),
         });
-        console.log(res);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
         return data;
+    }
+
+    static async fetchTiktokBusinessMetrics(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/tiktok-business-metrics?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchTiktokBusinessSummary(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/tiktok-business-metrics/summary?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchTiktokBusinessDaily(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/tiktok-business-metrics/daily?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchTiktokBusinessCampaigns(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/tiktok-business-metrics/campaigns?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
     }
 
     static async fetchTiktokProfile(openId) {

@@ -1,25 +1,29 @@
 import { ApiService } from './api.js';
 
+const money = (value) => `$${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const number = (value) => Number(value || 0).toLocaleString();
+const percent = (value) => `${Number(value || 0).toFixed(2)}%`;
+
 export const TiktokAdsView = {
     render: async () => `
-        <div class="space-y-8">
-            <div id="tkAdsToast" class="hidden fixed top-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-semibold text-white"></div>
-            <!-- Header section for TikTok Ads -->
-            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex flex-wrap gap-4 items-end justify-between">
+        <div class="space-y-6">
+            <div id="tkAdsToast" class="hidden fixed top-6 right-6 z-50 px-5 py-3 rounded-lg shadow-lg text-sm font-semibold text-white"></div>
+
+            <div class="bg-white p-6 rounded-lg shadow-sm border border-gray-100 flex flex-wrap gap-4 items-end justify-between">
                 <div class="flex items-center gap-4">
                     <div class="w-12 h-12 bg-black rounded-full flex items-center justify-center text-white shadow-sm">
                         <i class="fab fa-tiktok text-xl"></i>
                     </div>
                     <div>
                         <h2 class="text-xl font-black text-gray-800">TikTok Ads</h2>
-                        <p class="text-xs font-bold text-gray-400 uppercase tracking-widest">Métricas de Campañas Publicitarias</p>
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-widest">Campañas publicitarias</p>
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-3">
                     <div class="space-y-1">
                         <label class="text-[10px] uppercase font-bold text-gray-400">Cuenta</label>
-                        <select id="adsClientFilter" class="block w-48 px-3 py-2 border rounded-lg text-sm bg-gray-50 font-bold">
-                            <option value="">Cargando clientes...</option>
+                        <select id="adsClientFilter" class="block w-64 px-3 py-2 border rounded-lg text-sm bg-gray-50 font-bold">
+                            <option value="">Cargando cuentas...</option>
                         </select>
                     </div>
                     <div class="space-y-1">
@@ -41,53 +45,84 @@ export const TiktokAdsView = {
                 </div>
             </div>
 
-            <!-- Stats Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <div class="card bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                    <div class="text-[10px] uppercase font-bold text-gray-400 mb-1">Inversión Total</div>
-                    <div id="tkAdsSpend" class="text-2xl font-black text-orange-600">$0.00</div>
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div class="bg-white p-5 rounded-lg shadow-sm border border-gray-100">
+                    <div class="text-[10px] uppercase font-bold text-gray-400 mb-1">Inversión</div>
+                    <div id="tkAdsSpend" class="text-2xl font-black text-gray-900">$0.00</div>
                 </div>
-                <div class="card bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                <div class="bg-white p-5 rounded-lg shadow-sm border border-gray-100">
                     <div class="text-[10px] uppercase font-bold text-gray-400 mb-1">Conversiones</div>
                     <div id="tkAdsConversions" class="text-2xl font-black text-blue-600">0</div>
                 </div>
-                <div class="card bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                    <div class="text-[10px] uppercase font-bold text-gray-400 mb-1">Costo por Lead</div>
-                    <div id="tkAdsCpr" class="text-2xl font-black text-gray-800">$0.00</div>
+                <div class="bg-white p-5 rounded-lg shadow-sm border border-gray-100">
+                    <div class="text-[10px] uppercase font-bold text-gray-400 mb-1">Costo por resultado</div>
+                    <div id="tkAdsCpr" class="text-2xl font-black text-gray-900">$0.00</div>
                 </div>
-                <div class="card bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                    <div class="text-[10px] uppercase font-bold text-gray-400 mb-1">Impresiones</div>
-                    <div id="tkAdsImpressions" class="text-2xl font-black text-gray-800">0</div>
+                <div class="bg-white p-5 rounded-lg shadow-sm border border-gray-100">
+                    <div class="text-[10px] uppercase font-bold text-gray-400 mb-1">CTR</div>
+                    <div id="tkAdsCtr" class="text-2xl font-black text-gray-900">0.00%</div>
                 </div>
             </div>
 
-            <!-- Table Section -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-                <div class="p-6 border-b border-gray-50 flex justify-between items-center">
-                    <h3 class="font-black text-gray-800 uppercase tracking-wider text-sm">Detalle de Campañas</h3>
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
+                    <div class="text-[10px] uppercase font-bold text-gray-400">Impresiones</div>
+                    <div id="tkAdsImpressions" class="text-lg font-black text-gray-800">0</div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
+                    <div class="text-[10px] uppercase font-bold text-gray-400">Alcance</div>
+                    <div id="tkAdsReach" class="text-lg font-black text-gray-800">0</div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
+                    <div class="text-[10px] uppercase font-bold text-gray-400">Clicks</div>
+                    <div id="tkAdsClicks" class="text-lg font-black text-gray-800">0</div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-100">
+                    <div class="text-[10px] uppercase font-bold text-gray-400">CPM</div>
+                    <div id="tkAdsCpm" class="text-lg font-black text-gray-800">$0.00</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                <div class="xl:col-span-2 bg-white rounded-lg shadow-sm border border-gray-100 p-5">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="font-black text-gray-800 uppercase tracking-wider text-sm">Tendencia diaria</h3>
+                    </div>
+                    <div class="h-72">
+                        <canvas id="tkAdsDailyChart"></canvas>
+                    </div>
+                </div>
+                <div class="bg-white rounded-lg shadow-sm border border-gray-100 p-5">
+                    <h3 class="font-black text-gray-800 uppercase tracking-wider text-sm mb-4">Campañas por inversión</h3>
+                    <div id="tkAdsCampaignList" class="space-y-3"></div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-lg shadow-sm border border-gray-100 overflow-hidden">
+                <div class="p-5 border-b border-gray-50 flex flex-wrap gap-3 justify-between items-center">
+                    <h3 class="font-black text-gray-800 uppercase tracking-wider text-sm">Detalle de anuncios</h3>
+                    <div id="tkAdsRecordCount" class="text-xs font-bold text-gray-400">0 registros</div>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left">
                         <thead>
                             <tr class="bg-gray-50/50">
-                                <th class="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest">Campaña / Anuncio</th>
+                                <th class="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest">Anuncio</th>
+                                <th class="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest">Objetivo</th>
                                 <th class="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right">Gasto</th>
                                 <th class="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right">Imp.</th>
                                 <th class="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right">Clicks</th>
-                                <th class="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right">Leads</th>
+                                <th class="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right">Conv.</th>
                                 <th class="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right">CPL</th>
                             </tr>
                         </thead>
-                        <tbody id="tkAdsTableBody" class="divide-y divide-gray-50">
-                            <!-- Data will be injected here -->
-                        </tbody>
+                        <tbody id="tkAdsTableBody" class="divide-y divide-gray-50"></tbody>
                     </table>
                 </div>
             </div>
 
-            <!-- Loading State -->
-            <div id="tkAdsLoadingState" class="hidden flex flex-col items-center justify-center py-20 text-center">
-                <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-black mb-4"></div>
+            <div id="tkAdsLoadingState" class="hidden flex flex-col items-center justify-center py-16 text-center">
+                <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-black mb-4"></div>
                 <p class="text-sm text-gray-400">Obteniendo métricas de TikTok Ads...</p>
             </div>
         </div>
@@ -99,91 +134,137 @@ export const TiktokAdsView = {
         const syncBtn = document.getElementById('tkAdsSyncBtn');
         const tableBody = document.getElementById('tkAdsTableBody');
         const loadingState = document.getElementById('tkAdsLoadingState');
+        const campaignList = document.getElementById('tkAdsCampaignList');
         let accounts = [];
+        let dailyChart = null;
 
         const today = new Date();
-        const start = new Date(Date.now() - 6 * 86400000);
+        const start = new Date(Date.now() - 29 * 86400000);
         endInput.value = today.toISOString().slice(0, 10);
         startInput.value = start.toISOString().slice(0, 10);
 
         const toast = (msg, color = 'gray') => {
-            const map = { green:'bg-green-500', red:'bg-red-500', gray:'bg-gray-600' };
+            const map = { green: 'bg-green-500', red: 'bg-red-500', gray: 'bg-gray-700' };
             const el = document.getElementById('tkAdsToast');
             el.textContent = msg;
-            el.className = `fixed top-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-semibold text-white ${map[color] || map.gray}`;
+            el.className = `fixed top-6 right-6 z-50 px-5 py-3 rounded-lg shadow-lg text-sm font-semibold text-white ${map[color] || map.gray}`;
             el.classList.remove('hidden');
             clearTimeout(window._tkAdsToastTimer);
             window._tkAdsToastTimer = setTimeout(() => el.classList.add('hidden'), 4000);
         };
 
-        const loadMetrics = async () => {
-            const selected = accounts.find(a => a.id === clientFilter.value);
-            if (!selected) return;
-            const client = selected.brand?.name || selected.advertiser_name || selected.advertiser_id;
+        const selectedAccount = () => accounts.find(a => a.id === clientFilter.value);
+        const selectedClient = () => {
+            const selected = selectedAccount();
+            return selected ? (selected.brand?.name || selected.advertiser_name || selected.advertiser_id) : '';
+        };
+        const params = () => ({
+            client: selectedClient(),
+            start: startInput.value,
+            end: endInput.value,
+        });
 
+        const renderChart = (daily) => {
+            const ctx = document.getElementById('tkAdsDailyChart');
+            if (!ctx || typeof Chart === 'undefined') return;
+            if (dailyChart) dailyChart.destroy();
+            dailyChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: daily.map(row => row.date),
+                    datasets: [
+                        { label: 'Inversión', data: daily.map(row => Number(row.spend || 0)), borderColor: '#111827', backgroundColor: 'rgba(17, 24, 39, 0.08)', fill: true, tension: 0.25 },
+                        { label: 'Conversiones', data: daily.map(row => Number(row.conversions || 0)), borderColor: '#2563eb', backgroundColor: 'rgba(37, 99, 235, 0.08)', fill: false, tension: 0.25 },
+                    ],
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'top' }, datalabels: { display: false } },
+                    scales: { y: { beginAtZero: true } },
+                },
+            });
+        };
+
+        const loadMetrics = async () => {
+            if (!selectedAccount()) return;
             loadingState.classList.remove('hidden');
             tableBody.innerHTML = '';
 
             try {
-                const params = {
-                    client,
-                    source: 'tiktok',
-                    platform: 'ads',
-                    start: startInput.value,
-                    end: endInput.value,
-                };
-                const [summary, metrics] = await Promise.all([
-                    ApiService.fetchSummary(params),
-                    ApiService.fetchMetrics(params)
+                const [summary, metrics, daily, campaigns] = await Promise.all([
+                    ApiService.fetchTiktokBusinessSummary(params()),
+                    ApiService.fetchTiktokBusinessMetrics(params()),
+                    ApiService.fetchTiktokBusinessDaily(params()),
+                    ApiService.fetchTiktokBusinessCampaigns({ ...params(), limit: 8 }),
                 ]);
 
-                // Update Stats
-                document.getElementById('tkAdsSpend').innerText = `$${(summary.spend || 0).toLocaleString(undefined, {minimumFractionDigits: 2})}`;
-                document.getElementById('tkAdsConversions').innerText = (summary.conversions || 0).toLocaleString();
-                document.getElementById('tkAdsCpr').innerText = `$${(summary.cost_per_result || 0).toFixed(2)}`;
-                document.getElementById('tkAdsImpressions').innerText = (summary.impressions || 0).toLocaleString();
+                document.getElementById('tkAdsSpend').innerText = money(summary.spend);
+                document.getElementById('tkAdsConversions').innerText = number(summary.conversions);
+                document.getElementById('tkAdsCpr').innerText = money(summary.cost_per_result);
+                document.getElementById('tkAdsCtr').innerText = percent(summary.ctr);
+                document.getElementById('tkAdsImpressions').innerText = number(summary.impressions);
+                document.getElementById('tkAdsReach').innerText = number(summary.reach);
+                document.getElementById('tkAdsClicks').innerText = number(summary.clicks);
+                document.getElementById('tkAdsCpm').innerText = money(summary.cpm);
+                document.getElementById('tkAdsRecordCount').innerText = `${number(metrics.length)} registros`;
 
-                // Update Table
-                tableBody.innerHTML = metrics.map(m => `
-                    <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-6 py-4">
-                            <div class="text-xs font-bold text-gray-800">${m.ad || 'Sin nombre'}</div>
-                            <div class="text-[9px] text-gray-400 font-medium">${m.campaign || ''}</div>
-                        </td>
-                        <td class="px-6 py-4 text-right text-xs font-mono font-bold">$${m.spend.toFixed(2)}</td>
-                        <td class="px-6 py-4 text-right text-xs text-gray-600">${m.impressions.toLocaleString()}</td>
-                        <td class="px-6 py-4 text-right text-xs text-gray-600">${m.clicks.toLocaleString()}</td>
-                        <td class="px-6 py-4 text-right text-xs font-bold text-blue-600">${m.conversions}</td>
-                        <td class="px-6 py-4 text-right text-xs font-bold text-gray-800">$${m.cost_per_result.toFixed(2)}</td>
-                    </tr>
-                `).join('');
+                renderChart(daily);
 
-                if (metrics.length === 0) {
-                    tableBody.innerHTML = `
+                campaignList.innerHTML = campaigns.length
+                    ? campaigns.map(row => `
+                        <div>
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="text-xs font-bold text-gray-800 truncate">${row.campaign || 'Sin campaña'}</div>
+                                <div class="text-xs font-mono font-bold text-gray-700">${money(row.spend)}</div>
+                            </div>
+                            <div class="mt-2 h-2 bg-gray-100 rounded-full overflow-hidden">
+                                <div class="h-full bg-black" style="width:${Math.min(100, (Number(row.spend || 0) / Math.max(Number(campaigns[0]?.spend || 1), 1)) * 100)}%"></div>
+                            </div>
+                            <div class="mt-1 text-[10px] text-gray-400">${number(row.conversions)} conv. · ${percent(row.ctr)} CTR</div>
+                        </div>
+                    `).join('')
+                    : '<div class="text-sm text-gray-400 py-8 text-center">Sin campañas en el rango.</div>';
+
+                tableBody.innerHTML = metrics.length
+                    ? metrics.map(m => `
+                        <tr class="hover:bg-gray-50 transition-colors">
+                            <td class="px-6 py-4 min-w-72">
+                                <div class="text-xs font-bold text-gray-800">${m.ad || 'Sin nombre'}</div>
+                                <div class="text-[10px] text-gray-400 font-medium truncate">${m.campaign || ''}</div>
+                            </td>
+                            <td class="px-6 py-4 text-xs text-gray-500">${m.objective || '-'}</td>
+                            <td class="px-6 py-4 text-right text-xs font-mono font-bold">${money(m.spend)}</td>
+                            <td class="px-6 py-4 text-right text-xs text-gray-600">${number(m.impressions)}</td>
+                            <td class="px-6 py-4 text-right text-xs text-gray-600">${number(m.clicks)}</td>
+                            <td class="px-6 py-4 text-right text-xs font-bold text-blue-600">${number(m.conversions)}</td>
+                            <td class="px-6 py-4 text-right text-xs font-bold text-gray-800">${money(m.cost_per_result)}</td>
+                        </tr>
+                    `).join('')
+                    : `
                         <tr>
-                            <td colspan="6" class="px-6 py-10 text-center text-gray-400 text-sm">
-                                No se encontraron métricas para este cliente en TikTok Ads.
+                            <td colspan="7" class="px-6 py-10 text-center text-gray-400 text-sm">
+                                No hay métricas para esta cuenta y rango.
                             </td>
                         </tr>
                     `;
-                }
-
             } catch (err) {
                 console.error('Error loading TikTok Ads metrics:', err);
                 tableBody.innerHTML = `
                     <tr>
-                        <td colspan="6" class="px-6 py-10 text-center text-red-500 text-sm">
-                            Error al cargar los datos. Por favor reintenta.
+                        <td colspan="7" class="px-6 py-10 text-center text-red-500 text-sm">
+                            Error al cargar TikTok Ads: ${err.message}
                         </td>
                     </tr>
                 `;
+                campaignList.innerHTML = '<div class="text-sm text-red-500 py-8 text-center">Error cargando campañas.</div>';
             } finally {
                 loadingState.classList.add('hidden');
             }
         };
 
         const syncSelected = async () => {
-            const selected = accounts.find(a => a.id === clientFilter.value);
+            const selected = selectedAccount();
             if (!selected) {
                 toast('Selecciona una cuenta TikTok Ads conectada', 'red');
                 return;
@@ -196,17 +277,16 @@ export const TiktokAdsView = {
                     start: startInput.value,
                     end: endInput.value,
                 });
-                toast(`✅ ${result.count} filas sincronizadas`, 'green');
+                toast(`${result.count} filas sincronizadas`, 'green');
                 await loadMetrics();
             } catch (err) {
-                toast(`❌ ${err.message}`, 'red');
+                toast(err.message, 'red');
             } finally {
                 syncBtn.disabled = false;
                 syncBtn.innerHTML = '<i class="fas fa-sync-alt"></i> Sincronizar';
             }
         };
 
-        // Load all connected TikTok Ads accounts
         try {
             accounts = await ApiService.fetchTiktokBusinessAccounts();
             clientFilter.innerHTML = accounts.length
@@ -218,21 +298,21 @@ export const TiktokAdsView = {
                 : '<option value="">Sin cuentas conectadas</option>';
 
             if (accounts.length > 0) {
-                loadMetrics();
+                await loadMetrics();
             } else {
                 tableBody.innerHTML = `
                     <tr>
-                        <td colspan="6" class="px-6 py-10 text-center text-gray-400 text-sm">
-                            Conecta una cuenta TikTok Ads desde Cuentas para ver metricas.
+                        <td colspan="7" class="px-6 py-10 text-center text-gray-400 text-sm">
+                            Conecta una cuenta TikTok Ads desde Cuentas para ver métricas.
                         </td>
                     </tr>
                 `;
+                campaignList.innerHTML = '<div class="text-sm text-gray-400 py-8 text-center">Sin cuentas conectadas.</div>';
             }
         } catch (err) {
-            console.error('Error loading clients for TikTok Ads:', err);
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="6" class="px-6 py-10 text-center text-red-500 text-sm">
+                    <td colspan="7" class="px-6 py-10 text-center text-red-500 text-sm">
                         Error cargando cuentas TikTok Ads: ${err.message}
                     </td>
                 </tr>

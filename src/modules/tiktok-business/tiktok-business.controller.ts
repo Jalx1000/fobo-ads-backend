@@ -15,22 +15,10 @@ export class TiktokBusinessController {
   };
 
   sync = async (req: Request, res: Response): Promise<void> => {
-    try {
-      const { accountId, brandId, start, end } = req.body || {};
-      const result = await this.service.sync({ accountId, brandId, start, end });
-      res.json(result);
-    } catch (e: any) {
-      logger.error(`TiktokBusinessController.sync: ${e.message}`);
-      res.status(500).json({ error: e.message });
-    }
+    res.status(410).json({ error: 'TikTok Ads metrics sync moved to POST /tiktok-business-metrics/sync.' });
   };
 
   cronDaily = async (_req: Request, res: Response): Promise<void> => {
-    try {
-      res.json(await this.service.cronDaily());
-    } catch (e: any) {
-      logger.error(`TiktokBusinessController.cronDaily: ${e.message}`);
-      res.status(500).json({ error: e.message });
-    }
+    res.status(410).json({ error: 'TikTok Ads metrics cron moved to POST /tiktok-business-metrics/cron/daily.' });
   };
 }

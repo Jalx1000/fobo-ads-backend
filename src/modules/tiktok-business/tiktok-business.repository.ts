@@ -137,43 +137,6 @@ export class TiktokBusinessRepository {
     return this.mapAccount(rows[0]);
   }
 
-  static async saveMetrics(metrics: Prisma.MetricCreateManyInput[]) {
-    const operations = metrics.map((metric) =>
-      prisma.metric.upsert({
-        where: {
-          metric_unique_constraint: {
-            source: metric.source,
-            platform: metric.platform ?? 'ads',
-            client: metric.client,
-            date: metric.date,
-            campaign: metric.campaign || '',
-            adset: metric.adset ?? '',
-            ad: metric.ad ?? '',
-            ad_id: metric.ad_id ?? '',
-          },
-        },
-        update: {
-          objective: metric.objective ?? null,
-          content: metric.content ?? null,
-          image_url: metric.image_url ?? null,
-          permalink: metric.permalink ?? null,
-          impressions: metric.impressions ?? 0,
-          reach: metric.reach ?? 0,
-          clicks: metric.clicks ?? 0,
-          ctr: metric.ctr ?? 0,
-          cpm: metric.cpm ?? 0,
-          spend: metric.spend ?? 0,
-          conversions: metric.conversions ?? 0,
-          engagements: metric.engagements ?? 0,
-          cost_per_result: metric.cost_per_result ?? 0,
-        },
-        create: metric,
-      })
-    );
-
-    return prisma.$transaction(operations);
-  }
-
   static async updateLastSynced(accountId: string) {
     return prisma.$executeRaw`
       UPDATE "tiktok_business_accounts"

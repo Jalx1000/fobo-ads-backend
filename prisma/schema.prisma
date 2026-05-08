@@ -37,6 +37,34 @@ model Metric {
   @@map("metrics")
 }
 
+model TiktokBusinessMetric {
+  id              String   @id @default(uuid())
+  client          String
+  type            String   @default("ad") // 'ad' o 'post'
+  date            String   // 'YYYY-MM-DD'
+  campaign        String?  // Opcional para posts
+  adset           String?  // Opcional para posts
+  ad              String?  // Nombre del anuncio o título del post
+  ad_id           String?  // ID único en la plataforma (ad_id o post_id)
+  objective       String?  // e.g., 'REACH', 'TRAFFIC', 'ENGAGEMENT', 'VIDEO_VIEWS' (TikTok Ads)
+  content         String?  @db.Text // Texto del post
+  image_url       String?  @db.Text // URL de la imagen principal
+  permalink       String?  @db.Text // Enlace a la publicación
+  impressions     Int      @default(0)
+  reach           Int      @default(0)
+  clicks          Int      @default(0)
+  ctr             Float    @default(0)
+  cpm             Float    @default(0)
+  spend           Float    @default(0)
+  conversions     Int      @default(0)
+  engagements     Int      @default(0) // likes + comments + shares + follows + profile_visits (TikTok)
+  cost_per_result Float    @default(0)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([client, date, campaign, adset, ad, ad_id], name: "tiktok_business_metric_unique_constraint")
+  @@map("tiktok_business_metrics")
+}
+
 model OrganicMetric {
   id              String   @id @default(uuid())
   source          String   // 'facebook', 'instagram'
