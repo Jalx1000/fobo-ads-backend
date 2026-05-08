@@ -54,6 +54,7 @@ export const createApp = async (): Promise<Application> => {
   app.post('/accounts/:id/assign', accountsController.assign);
   app.post('/accounts/:id/unassign', accountsController.unassign);
   app.post('/accounts/:id/refresh', accountsController.refreshToken);
+  app.patch('/accounts/:id/ad-account', accountsController.updateMetaAdAccount);
   app.delete('/accounts/:id', accountsController.delete);
   app.post('/cron/tokens/refresh', accountsController.cronRefreshTokens);
 

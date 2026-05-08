@@ -109,14 +109,14 @@ export class AccountsView {
             }
 
             const allAccounts = [...(accData.accounts || []), ...gaAccounts];
-            AccountsView._render(allAccounts, accData.brands || []);
+            AccountsView._render(allAccounts, accData.brands || [], accData.metaAdAccounts || []);
         } catch(e) {
             document.getElementById('accSections').innerHTML =
                 `<div class="text-center py-12 text-red-500">Error cargando cuentas: ${e.message}</div>`;
         }
     }
 
-    static _render(accounts, brands) {
+    static _render(accounts, brands, metaAdAccounts = []) {
         // Calcular resumen
         const active   = accounts.filter(a => a.token_status === 'valid' || a.token_status === 'no_expiry').length;
         const expiring = accounts.filter(a => a.token_status === 'expiring_soon').length;
@@ -137,18 +137,18 @@ export class AccountsView {
         sections.innerHTML = '';
         
         // Sección Meta
-        sections.appendChild(AccountsView._section('facebook', facebook, brands, igMap));
+        sections.appendChild(AccountsView._section('facebook', facebook, brands, igMap, metaAdAccounts));
         // Sección TikTok
-        sections.appendChild(AccountsView._section('tiktok', tiktok, brands, {}));
+        sections.appendChild(AccountsView._section('tiktok', tiktok, brands, {}, metaAdAccounts));
         // Sección Google Analytics
         const googleAnalytics = accounts.filter(a => a.network === 'google_analytics');
-        sections.appendChild(AccountsView._section('google_analytics', googleAnalytics, brands, {}));
+        sections.appendChild(AccountsView._section('google_analytics', googleAnalytics, brands, {}, metaAdAccounts));
         // Sección TikTok Ads
         const tiktok_ads = accounts.filter(a => a.network === 'tiktok_ads');
-        sections.appendChild(AccountsView._section('tiktok_ads', tiktok_ads, brands, {}));
+        sections.appendChild(AccountsView._section('tiktok_ads', tiktok_ads, brands, {}, metaAdAccounts));
     }
 
-    static _section(network, accounts, brands, igMap) {
+    static _section(network, accounts, brands, igMap, metaAdAccounts = []) {
         const net = NETWORKS[network] || NETWORKS.facebook;
         const div = document.createElement('div');
         div.className = 'bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden';
@@ -182,12 +182,12 @@ export class AccountsView {
                                <i class="fas fa-plus text-xs"></i> Conectar primera cuenta
                            </button>
                        </div>`
-                    : accounts.map(a => AccountsView._card(a, brands, igMap[a.id])).join('')}
+                    : accounts.map(a => AccountsView._card(a, brands, igMap[a.id], metaAdAccounts)).join('')}
             </div>`;
         return div;
     }
 
-    static _card(acc, brands, igAccount) {
+    static _card(acc, brands, igAccount, metaAdAccounts = []) {
         const net    = NETWORKS[acc.network] || NETWORKS.facebook;
         const status = TOKEN_STATUS[acc.token_status] || TOKEN_STATUS.no_expiry;
         const expires = acc.expires_at
@@ -197,6 +197,14 @@ export class AccountsView {
         const brandOptions = `
             <option value="">Sin asignar</option>
             ${brands.map(b => `<option value="${b.id}" ${acc.brandId === b.id ? 'selected' : ''}>${b.name}</option>`).join('')}`;
+
+        const adAccountOptions = `
+            <option value="">Sin cuenta publicitaria</option>
+            ${metaAdAccounts.map(a => {
+                const id = a.id || a.account_id;
+                const label = `${a.name || id}${a.account_id ? ` · ${a.account_id}` : ''}`;
+                return `<option value="${id}" ${acc.ad_account_id === id ? 'selected' : ''}>${label}</option>`;
+            }).join('')}`;
 
         const syncLabel = acc.last_synced_at
             ? 'Sync: ' + new Date(acc.last_synced_at).toLocaleDateString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })
@@ -236,7 +244,15 @@ export class AccountsView {
             </div>` : ''}
 
             <!-- Ad account -->
-            ${acc.ad_account_id ? `
+            ${acc.network === 'facebook' ? `
+            <div class="space-y-1">
+                <label class="text-[10px] font-bold text-gray-400 uppercase">Cuenta publicitaria para /ads</label>
+                <select onchange="AccountsView.assignAdAccount('${acc.id}', this.value)"
+                        class="w-full text-xs font-semibold text-gray-700 border border-gray-100 bg-gray-50 rounded-xl px-3 py-2 focus:ring-1 focus:ring-blue-200">
+                    ${adAccountOptions}
+                </select>
+            </div>` : ''}
+            ${acc.network !== 'facebook' && acc.ad_account_id ? `
             <div class="flex items-center gap-2 text-[10px] text-gray-400">
                 <i class="fas fa-rectangle-ad text-gray-300"></i>
                 <span class="font-mono">${acc.ad_account_id}</span>
@@ -272,7 +288,7 @@ export class AccountsView {
 
             <!-- Acciones -->
             <div class="flex gap-2 flex-wrap">
-                <button onclick="AccountsView.syncAccount('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}', '${acc.client ?? ''}', this)"
+                <button onclick="AccountsView.syncAccount('${acc.id}', '${acc.network}', '${acc.google_user_id || ''}', '${acc.client ?? ''}', '${acc.brandId || ''}', this)"
                         class="flex items-center gap-1 text-[11px] font-bold px-3 py-1.5 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 transition-all">
                     <i class="fas fa-sync-alt text-[9px]"></i> Sync
                 </button>
@@ -333,6 +349,20 @@ export class AccountsView {
         }
     }
 
+    static async assignAdAccount(accountId, adAccountId) {
+        try {
+            const res = await fetch(`/accounts/${accountId}/ad-account`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ adAccountId }),
+            });
+            if (!res.ok) throw new Error((await res.json()).error);
+            AccountsView.toast(adAccountId ? '✅ Cuenta publicitaria vinculada' : 'Cuenta publicitaria removida', adAccountId ? 'green' : 'gray');
+        } catch(e) {
+            AccountsView.toast(`❌ ${e.message}`, 'red');
+        }
+    }
+
     static async refreshToken(accountId, btn) {
         btn.disabled = true;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin text-[9px]"></i> Renovando...';
@@ -349,7 +379,7 @@ export class AccountsView {
         }
     }
 
-    static async syncAccount(accountId, network, googleUserId, propertyId, btn) {
+    static async syncAccount(accountId, network, googleUserId, propertyId, brandId, btn) {
         const today = new Date().toISOString().slice(0,10);
         const start = new Date(Date.now() - 30*86400000).toISOString().slice(0,10);
         btn.disabled = true;
@@ -373,7 +403,17 @@ export class AccountsView {
                         body: JSON.stringify({ accountId, start, end: today }),
                     });
                 } else {
-                    res = await fetch(`/meta/sync/business?start=${start}&end=${today}`);
+                    if (!brandId) {
+                        AccountsView.toast('Asigna una marca antes de sincronizar Meta Ads', 'red');
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="fas fa-sync-alt text-[9px]"></i> Sync';
+                        return;
+                    }
+                    res = await fetch('/meta-metrics/sync', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ brandId, start, end: today }),
+                    });
                 }
             }
             const data = await res.json();

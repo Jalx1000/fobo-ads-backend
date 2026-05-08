@@ -110,9 +110,9 @@ export const AdsView = {
           <i class="fab fa-facebook text-4xl text-gray-300"></i>
           <h3 class="font-bold text-gray-700">Sin cuentas Meta conectadas</h3>
           <p class="text-sm text-gray-400">Esta marca no tiene cuentas de Facebook/Instagram conectadas aún.</p>
-          <a href="/marcas" data-link
+          <a href="/cuentas" data-link
              class="inline-block px-5 py-2 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition">
-            Conectar en Marcas
+            Conectar en Cuentas
           </a>
         </div>
       </div>

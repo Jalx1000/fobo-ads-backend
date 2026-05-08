@@ -1,9 +1,8 @@
-import axios from 'axios';
 import { config } from '../../core/config/env.config';
 import { logger } from '../../core/utils/logger';
 import { MetaAccountRepository } from './meta.account.repository';
-
-const GRAPH_BASE = `https://graph.facebook.com/${config.META_API_VERSION}`;
+import { MetaSdkService } from './meta.sdk';
+import { SocialAccountRepository } from '../accounts/accounts.repository';
 
 export interface BmPage {
   id: string;
@@ -30,31 +29,16 @@ export class MetaBmService {
     return config.META_BUSINESS_MANAGER_ID;
   }
 
+  private get sdk(): MetaSdkService {
+    return new MetaSdkService(this.token);
+  }
+
   /** Retorna todas las páginas del BM (propias + clientes) */
   async getPages(): Promise<BmPage[]> {
-    const params = {
-      access_token: this.token,
-      fields: 'id,name,instagram_business_account{id,username}',
-      limit: 200,
-    };
-
-    const [ownedRes, clientRes] = await Promise.all([
-      axios.get(`${GRAPH_BASE}/${this.bmId}/owned_pages`, { params }).catch(() => ({ data: { data: [] } })),
-      axios.get(`${GRAPH_BASE}/${this.bmId}/client_pages`, { params }).catch(() => ({ data: { data: [] } })),
-    ]);
-
-    const raw = [
-      ...(ownedRes.data.data || []),
-      ...(clientRes.data.data || []),
-    ];
-
-    // Eliminar duplicados por id
-    const seen = new Set<string>();
-    return raw
-      .filter(p => { if (seen.has(p.id)) return false; seen.add(p.id); return true; })
+    return (await this.sdk.getBusinessPages(this.bmId))
       .map(p => ({
         id:            p.id,
-        name:          p.name,
+        name:          p.name || p.id,
         ig_account_id: p.instagram_business_account?.id,
         ig_username:   p.instagram_business_account?.username,
       }));
@@ -62,26 +46,8 @@ export class MetaBmService {
 
   /** Retorna todas las cuentas publicitarias del BM */
   async getAdAccounts(): Promise<BmAdAccount[]> {
-    const params = {
-      access_token: this.token,
-      fields: 'id,account_id,name',
-      limit: 200,
-    };
-
-    const [ownedRes, clientRes] = await Promise.all([
-      axios.get(`${GRAPH_BASE}/${this.bmId}/owned_ad_accounts`, { params }).catch(() => ({ data: { data: [] } })),
-      axios.get(`${GRAPH_BASE}/${this.bmId}/client_ad_accounts`, { params }).catch(() => ({ data: { data: [] } })),
-    ]);
-
-    const raw = [
-      ...(ownedRes.data.data || []),
-      ...(clientRes.data.data || []),
-    ];
-
-    const seen = new Set<string>();
-    return raw
-      .filter(a => { if (seen.has(a.id)) return false; seen.add(a.id); return true; })
-      .map(a => ({ id: a.id, name: a.name, account_id: a.account_id }));
+    return (await this.sdk.getBusinessAdAccounts(this.bmId))
+      .map(a => ({ id: a.id, name: a.name || a.id, account_id: a.account_id || a.id.replace(/^act_/, '') }));
   }
 
   /**
@@ -99,10 +65,7 @@ export class MetaBmService {
     // Obtener el page token específico para esta página usando el system token
     let pageToken = this.token;
     try {
-      const res = await axios.get(`${GRAPH_BASE}/${params.pageId}`, {
-        params: { access_token: this.token, fields: 'access_token' },
-      });
-      if (res.data.access_token) pageToken = res.data.access_token;
+      pageToken = await this.sdk.getPageAccessToken(params.pageId) || this.token;
     } catch (e: any) {
       logger.warn(`BM: no se pudo obtener page token para ${params.pageId}, usando system token: ${e.message}`);
     }
@@ -123,6 +86,30 @@ export class MetaBmService {
       ad_account_id: params.adAccountId,
       scope:         'bm_system_user',
     });
+
+    await SocialAccountRepository.upsert({
+      brandId:         params.brandId,
+      network:         'facebook',
+      external_id:     params.pageId,
+      display_name:    params.pageName,
+      access_token:    pageToken,
+      source:          'bm_system_user',
+      ad_account_id:   params.adAccountId,
+    });
+
+    if (params.igAccountId) {
+      const fbAccount = await SocialAccountRepository.findByNetworkAndExternalId('facebook', params.pageId);
+      await SocialAccountRepository.upsert({
+        brandId:           params.brandId,
+        network:           'instagram',
+        external_id:       params.igAccountId,
+        display_name:      params.igUsername ? `@${params.igUsername}` : params.igAccountId,
+        username:          params.igUsername,
+        access_token:      pageToken,
+        source:            'bm_system_user',
+        parent_account_id: fbAccount?.id,
+      });
+    }
 
     logger.info(`BM: página ${params.pageName} (${params.pageId}) asignada a brand ${params.brandId}`);
   }

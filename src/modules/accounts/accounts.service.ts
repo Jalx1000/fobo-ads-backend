@@ -1,12 +1,11 @@
-import axios from 'axios';
 import { Prisma } from '@prisma/client';
 import { config } from '../../core/config/env.config';
 import { logger } from '../../core/utils/logger';
 import { SocialAccountRepository } from './accounts.repository';
 import { tokenService } from '../../core/services/token.service';
 import { prisma } from '../../core/database/prisma.service';
-
-const GRAPH_BASE = `https://graph.facebook.com/${config.META_API_VERSION}`;
+import { MetaAccountRepository } from '../meta/meta.account.repository';
+import { MetaSdkService, MetaSdkAdAccount } from '../meta/meta.sdk';
 
 function calcTokenStatus(acc: any): string {
   if (!acc.expires_at) return 'no_expiry';
@@ -22,7 +21,13 @@ function isMissingTiktokBusinessTable(error: any): boolean {
 }
 
 export class AccountsService {
+  private get metaToken(): string | undefined {
+    return config.META_SYSTEM_USER_TOKEN || config.META_ACCESS_TOKEN;
+  }
+
   async getAll(filters?: { network?: string; brandId?: string }) {
+    await this.backfillSocialAccountsFromMetaAccounts();
+
     // SocialAccounts (Meta / BM)
     const social = await SocialAccountRepository.findAll(filters);
     const socialFormatted = social.map(acc => ({
@@ -137,6 +142,11 @@ export class AccountsService {
     return [...socialFormatted, ...tiktokFormatted, ...tiktokAdsFormatted];
   }
 
+  async getMetaAdAccounts(): Promise<MetaSdkAdAccount[]> {
+    if (!this.metaToken || !config.META_BUSINESS_MANAGER_ID) return [];
+    return new MetaSdkService(this.metaToken).getBusinessAdAccounts(config.META_BUSINESS_MANAGER_ID);
+  }
+
   /**
    * Auto-discovery desde el Business Manager usando el System User token.
    * Crea/actualiza SocialAccounts sin brandId para cada página encontrada.
@@ -147,32 +157,11 @@ export class AccountsService {
     if (!token) throw new Error('META_SYSTEM_USER_TOKEN no configurado');
     if (!bmId)  throw new Error('META_BUSINESS_MANAGER_ID no configurado');
 
-    const params = {
-      access_token: token,
-      fields: 'id,name,access_token,instagram_business_account{id,username,profile_picture_url,followers_count}',
-      limit: 200,
-    };
-
-    // Obtener páginas propias y de clientes del BM
-    const [ownedRes, clientRes, ownedAdsRes, clientAdsRes] = await Promise.all([
-      axios.get(`${GRAPH_BASE}/${bmId}/owned_pages`, { params }).catch(() => ({ data: { data: [] } })),
-      axios.get(`${GRAPH_BASE}/${bmId}/client_pages`, { params }).catch(() => ({ data: { data: [] } })),
-      axios.get(`${GRAPH_BASE}/${bmId}/owned_ad_accounts`, { params: { access_token: token, fields: 'id,name,account_id', limit: 200 } }).catch(() => ({ data: { data: [] } })),
-      axios.get(`${GRAPH_BASE}/${bmId}/client_ad_accounts`, { params: { access_token: token, fields: 'id,name,account_id', limit: 200 } }).catch(() => ({ data: { data: [] } })),
+    const sdk = new MetaSdkService(token);
+    const [pages, adAccounts] = await Promise.all([
+      sdk.getBusinessPages(bmId),
+      sdk.getBusinessAdAccounts(bmId),
     ]);
-
-    const rawPages = [
-      ...(ownedRes.data.data || []),
-      ...(clientRes.data.data || []),
-    ];
-    const adAccounts = [
-      ...(ownedAdsRes.data.data || []),
-      ...(clientAdsRes.data.data || []),
-    ];
-
-    // Eliminar duplicados de páginas
-    const seen = new Set<string>();
-    const pages = rawPages.filter(p => { if (seen.has(p.id)) return false; seen.add(p.id); return true; });
 
     let created = 0;
     let updated = 0;
@@ -189,11 +178,13 @@ export class AccountsService {
         expires_at:   undefined, // System user token no expira
         source:       'bm_system_user',
         brandId:      existing?.brandId ?? undefined,
+        ad_account_id: existing?.ad_account_id ?? (adAccounts.length === 1 ? adAccounts[0].id : undefined),
+        ad_account_name: existing?.ad_account_name ?? (adAccounts.length === 1 ? adAccounts[0].name : undefined),
       });
 
       // Instagram vinculado
       const ig = page.instagram_business_account;
-      if (ig) {
+      if (ig?.id) {
         const fbAccount = await SocialAccountRepository.findByNetworkAndExternalId('facebook', page.id);
         await SocialAccountRepository.upsert({
           network:           'instagram',
@@ -227,7 +218,9 @@ export class AccountsService {
         WHERE id = ${id}
       `;
     }
-    return SocialAccountRepository.assign(id, brandId);
+    const account = await SocialAccountRepository.assign(id, brandId);
+    await this.ensureMetaAccountForSocial(account.id);
+    return account;
   }
 
   async unassign(id: string) {
@@ -241,7 +234,23 @@ export class AccountsService {
         WHERE id = ${id}
       `;
     }
-    return SocialAccountRepository.unassign(id);
+    const account = await SocialAccountRepository.unassign(id);
+    await this.removeMetaAccountForSocial(account.external_id);
+    return account;
+  }
+
+  async updateMetaAdAccount(id: string, adAccountId?: string | null) {
+    let adAccountName: string | null = null;
+    if (adAccountId) {
+      const adAccounts = await this.getMetaAdAccounts();
+      adAccountName = adAccounts.find((account) => account.id === adAccountId || account.account_id === adAccountId)?.name || null;
+    }
+    const account = await SocialAccountRepository.updateAdAccount(id, {
+      ad_account_id: adAccountId || null,
+      ad_account_name: adAccountName,
+    });
+    await this.ensureMetaAccountForSocial(account.id);
+    return account;
   }
 
   async refreshToken(id: string) {
@@ -274,6 +283,10 @@ export class AccountsService {
         await SocialAccountRepository.delete(child.id);
       }
     });
+    const account = await SocialAccountRepository.findById(id);
+    if (account?.network === 'facebook') {
+      await this.removeMetaAccountForSocial(account.external_id);
+    }
     return SocialAccountRepository.delete(id);
   }
 
@@ -294,5 +307,61 @@ export class AccountsService {
       }
     }
     return results;
+  }
+
+  private async ensureMetaAccountForSocial(id: string) {
+    const account = await SocialAccountRepository.findById(id);
+    if (!account || account.network !== 'facebook' || !account.brandId) return;
+
+    const children = await SocialAccountRepository.findAll();
+    const igAccount = children.find(child => child.network === 'instagram' && child.parent_account_id === account.id);
+
+    await MetaAccountRepository.upsert({
+      brandId: account.brandId,
+      page_id: account.external_id,
+      page_name: account.display_name || account.external_id,
+      page_token: account.access_token,
+      page_token_expires_at: account.expires_at || undefined,
+      ig_account_id: igAccount?.external_id,
+      ig_username: igAccount?.username || undefined,
+      ad_account_id: account.ad_account_id || undefined,
+      scope: account.source || 'oauth',
+    });
+  }
+
+  private async removeMetaAccountForSocial(pageId: string) {
+    const existing = await MetaAccountRepository.findByPageId(pageId);
+    if (existing) await MetaAccountRepository.delete(existing.id);
+  }
+
+  private async backfillSocialAccountsFromMetaAccounts() {
+    const metaAccounts = await MetaAccountRepository.listAll();
+    for (const account of metaAccounts) {
+      await SocialAccountRepository.upsert({
+        brandId: account.brandId,
+        network: 'facebook',
+        external_id: account.page_id,
+        display_name: account.page_name || account.page_id,
+        access_token: account.page_token,
+        expires_at: account.page_token_expires_at || undefined,
+        source: account.scope || 'meta_accounts',
+        ad_account_id: account.ad_account_id || undefined,
+      });
+
+      if (account.ig_account_id) {
+        const fbAccount = await SocialAccountRepository.findByNetworkAndExternalId('facebook', account.page_id);
+        await SocialAccountRepository.upsert({
+          brandId: account.brandId,
+          network: 'instagram',
+          external_id: account.ig_account_id,
+          display_name: account.ig_username ? `@${account.ig_username}` : account.ig_account_id,
+          username: account.ig_username || undefined,
+          access_token: account.page_token,
+          expires_at: account.page_token_expires_at || undefined,
+          source: account.scope || 'meta_accounts',
+          parent_account_id: fbAccount?.id,
+        });
+      }
+    }
   }
 }

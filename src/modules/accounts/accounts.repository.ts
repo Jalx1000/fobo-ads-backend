@@ -62,6 +62,16 @@ export class SocialAccountRepository {
     return prisma.socialAccount.update({ where: { id }, data: { brandId: null } });
   }
 
+  static async updateAdAccount(id: string, data: { ad_account_id?: string | null; ad_account_name?: string | null }) {
+    return prisma.socialAccount.update({
+      where: { id },
+      data: {
+        ad_account_id: data.ad_account_id,
+        ad_account_name: data.ad_account_name,
+      },
+    });
+  }
+
   static async updateToken(id: string, data: {
     access_token?: string;
     refresh_token?: string;

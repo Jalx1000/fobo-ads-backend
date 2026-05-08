@@ -3,6 +3,7 @@ import { config } from '../../core/config/env.config';
 import { logger } from '../../core/utils/logger';
 import { MetaAccountRepository } from './meta.account.repository';
 import { SocialAccountRepository } from '../accounts/accounts.repository';
+import { MetaSdkService, MetaSdkAdAccount } from './meta.sdk';
 
 const GRAPH_BASE = `https://graph.facebook.com/${config.META_API_VERSION}`;
 
@@ -13,6 +14,7 @@ const REFRESH_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
 export interface PendingPageSession {
   brandId: string;
   adAccountId?: string;
+  adAccounts: MetaSdkAdAccount[];
   tokenExpiresAt: Date;
   pages: Array<{
     id: string;
@@ -88,31 +90,27 @@ export class MetaAuthService {
     const expiresInSec: number = longRes.data.expires_in || 5184000;
     const tokenExpiresAt = new Date(Date.now() + expiresInSec * 1000);
 
-    // 3. Obtener TODAS las páginas del usuario (no guardar nada aún)
-    const pagesRes = await axios.get(`${GRAPH_BASE}/me/accounts`, {
-      params: {
-        access_token: longToken,
-        fields: 'id,name,access_token,instagram_business_account{id,username}',
-        limit: 100,
-      },
-    });
-    const rawPages: any[] = pagesRes.data.data || [];
+    // 3. Obtener TODAS las páginas y ad accounts del usuario con SDK oficial
+    const sdk = new MetaSdkService(longToken);
+    const [rawPages, adAccounts] = await Promise.all([
+      sdk.getUserPages(),
+      sdk.getUserAdAccounts().catch(() => []),
+    ]);
 
     if (!rawPages.length) {
       logger.warn(`MetaAuth: usuario no administra ninguna página (brandId=${brandId})`);
     }
 
-    // 4. Detectar ad_account del BM si está configurado
-    let adAccountId: string | undefined;
-    if (config.META_BUSINESS_MANAGER_ID) {
-      adAccountId = await this.findAdAccountForBrand(longToken, brandId).catch(() => undefined);
-    }
+    // 4. Detectar ad_account. Si solo hay una, la preasignamos; si hay varias, se elige en /cuentas.
+    const adAccountId = await this.findAdAccountForBrand(longToken, brandId).catch(() => undefined)
+      || (adAccounts.length === 1 ? adAccounts[0].id : undefined);
 
     // 5. Guardar sesión pendiente en memoria — el usuario elegirá qué páginas confirmar
     const sessionId = require('crypto').randomBytes(16).toString('hex');
     pendingPageSessions.set(sessionId, {
       brandId,
       adAccountId,
+      adAccounts,
       tokenExpiresAt,
       pages: rawPages.map((p: any) => ({
         id:            p.id,
@@ -153,25 +151,22 @@ export class MetaAuthService {
     const expiresInSec: number = longRes.data.expires_in || 5184000;
     const tokenExpiresAt       = new Date(Date.now() + expiresInSec * 1000);
 
-    // Obtener páginas del usuario
-    const pagesRes = await axios.get(`${GRAPH_BASE}/me/accounts`, {
-      params: {
-        access_token: longToken,
-        fields:       'id,name,access_token,instagram_business_account{id,username}',
-        limit:        100,
-      },
-    });
-    const rawPages: any[] = pagesRes.data.data || [];
+    const sdk = new MetaSdkService(longToken);
+    const [rawPages, adAccounts] = await Promise.all([
+      sdk.getUserPages(),
+      sdk.getUserAdAccounts().catch(() => []),
+    ]);
 
-    let adAccountId: string | undefined;
-    if (config.META_BUSINESS_MANAGER_ID && brandId) {
-      adAccountId = await this.findAdAccountForBrand(longToken, brandId).catch(() => undefined);
-    }
+    const adAccountId = brandId
+      ? await this.findAdAccountForBrand(longToken, brandId).catch(() => undefined)
+        || (adAccounts.length === 1 ? adAccounts[0].id : undefined)
+      : (adAccounts.length === 1 ? adAccounts[0].id : undefined);
 
     const sessionId = require('crypto').randomBytes(16).toString('hex');
     pendingPageSessions.set(sessionId, {
       brandId: brandId ?? '',
       adAccountId,
+      adAccounts,
       tokenExpiresAt,
       pages: rawPages.map((p: any) => ({
         id:            p.id,
@@ -234,6 +229,31 @@ export class MetaAuthService {
           ad_account_id:         session.adAccountId,
           scope: 'oauth',
         });
+        await SocialAccountRepository.upsert({
+          brandId:         session.brandId,
+          network:         'facebook',
+          external_id:     page.id,
+          display_name:    page.name,
+          access_token:    page.access_token,
+          expires_at:      session.tokenExpiresAt,
+          source:          'oauth',
+          ad_account_id:   session.adAccountId,
+          ad_account_name: session.adAccounts.find(account => account.id === session.adAccountId)?.name,
+        });
+        if (page.ig_account_id) {
+          const fbAcc = await SocialAccountRepository.findByNetworkAndExternalId('facebook', page.id);
+          await SocialAccountRepository.upsert({
+            brandId:           session.brandId,
+            network:           'instagram',
+            external_id:       page.ig_account_id,
+            display_name:      page.ig_username ? `@${page.ig_username}` : page.ig_account_id,
+            username:          page.ig_username,
+            access_token:      page.access_token,
+            expires_at:        session.tokenExpiresAt,
+            source:            'oauth',
+            parent_account_id: fbAcc?.id,
+          });
+        }
         logger.info(`MetaAuth: página confirmada (MetaAccount) → ${page.name} para brand ${session.brandId}`);
       }
     } else {
@@ -247,6 +267,7 @@ export class MetaAuthService {
           expires_at:   session.tokenExpiresAt,
           source:       'oauth',
           ad_account_id: session.adAccountId,
+          ad_account_name: session.adAccounts.find(account => account.id === session.adAccountId)?.name,
         });
         // Instagram vinculado
         if (page.ig_account_id) {
@@ -318,11 +339,9 @@ export class MetaAuthService {
    * Solo funciona si el BM está configurado y el usuario tiene acceso.
    */
   private async findAdAccountForBrand(userToken: string, _brandId: string): Promise<string | undefined> {
-    const res = await axios.get(`${GRAPH_BASE}/${config.META_BUSINESS_MANAGER_ID}/owned_ad_accounts`, {
-      params: { access_token: userToken, fields: 'id,name' },
-    });
-    const accounts: any[] = res.data.data || [];
-    // Por ahora devuelve el primero disponible; en el futuro se puede mapear por brandId
-    return accounts[0]?.id;
+    if (!config.META_BUSINESS_MANAGER_ID) return undefined;
+    const accounts = await new MetaSdkService(userToken).getBusinessAdAccounts(config.META_BUSINESS_MANAGER_ID);
+    // Por ahora solo se autoasigna si el BM expone una única cuenta. Si hay varias, se elige en /cuentas.
+    return accounts.length === 1 ? accounts[0].id : undefined;
   }
 }
