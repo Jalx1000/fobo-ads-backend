@@ -17,6 +17,10 @@ function calcTokenStatus(acc: any): string {
   return 'valid';
 }
 
+function isMissingTiktokBusinessTable(error: any): boolean {
+  return error?.code === 'P2010' && String(error?.meta?.message || error?.message || '').includes('tiktok_business_accounts');
+}
+
 export class AccountsService {
   async getAll(filters?: { network?: string; brandId?: string }) {
     // SocialAccounts (Meta / BM)
@@ -78,18 +82,24 @@ export class AccountsService {
       const brandFilter = filters?.brandId
         ? Prisma.sql`WHERE tba."brandId" = ${filters.brandId}`
         : Prisma.empty;
-      const tiktokAdsAccounts = await prisma.$queryRaw<any[]>`
-        SELECT
-          tba.*,
-          b.id AS brand_id,
-          b.name AS brand_name,
-          b.slug AS brand_slug,
-          b.agency AS brand_agency
-        FROM "tiktok_business_accounts" tba
-        LEFT JOIN "brands" b ON b.id = tba."brandId"
-        ${brandFilter}
-        ORDER BY b.name ASC NULLS LAST, tba."advertiser_name" ASC
-      `;
+      let tiktokAdsAccounts: any[] = [];
+      try {
+        tiktokAdsAccounts = await prisma.$queryRaw<any[]>`
+          SELECT
+            tba.*,
+            b.id AS brand_id,
+            b.name AS brand_name,
+            b.slug AS brand_slug,
+            b.agency AS brand_agency
+          FROM "tiktok_business_accounts" tba
+          LEFT JOIN "brands" b ON b.id = tba."brandId"
+          ${brandFilter}
+          ORDER BY b.name ASC NULLS LAST, tba."advertiser_name" ASC
+        `;
+      } catch (error: any) {
+        if (!isMissingTiktokBusinessTable(error)) throw error;
+        logger.warn('Tabla tiktok_business_accounts no existe. Ejecuta npx prisma migrate deploy.');
+      }
 
       tiktokAdsFormatted = tiktokAdsAccounts.map(acc => ({
         id: acc.id,

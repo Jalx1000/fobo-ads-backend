@@ -62,6 +62,7 @@ export class ApiService {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(params),
         });
+        console.log(res);
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
         return data;

@@ -18,7 +18,8 @@ const REPORT_METRICS = [
   'objective_type',
 ];
 
-const REPORT_DIMENSIONS = ['stat_time_day', 'campaign_id', 'adgroup_id', 'ad_id'];
+// const REPORT_DIMENSIONS = ['stat_time_day', 'campaign_id', 'adgroup_id', 'ad_id'];
+const REPORT_DIMENSIONS = ['stat_time_day', 'ad_id'];
 
 function defaultRange() {
   const end = new Date();
@@ -73,14 +74,12 @@ export class TiktokBusinessReportingService {
         : null;
 
     if (!account) {
-      throw new Error('No se encontro una cuenta TikTok Ads asignada para sincronizar');
-    }
-    if (!account.brand) {
-      throw new Error('La cuenta TikTok Ads debe estar asignada a una marca antes de sincronizar');
+      throw new Error('No se encontro una cuenta TikTok Ads para sincronizar');
     }
     if (account.needs_reconnect || (account.expires_at && account.expires_at.getTime() <= Date.now())) {
       throw new Error('El token de TikTok Ads expiro. Reconecta la cuenta desde Cuentas.');
     }
+    const clientName = account.brand?.name || account.advertiser_name || account.advertiser_id;
 
     const rawRows = await this.fetchAllPages({
       advertiserId: account.advertiser_id,
@@ -88,7 +87,7 @@ export class TiktokBusinessReportingService {
       start,
       end,
     });
-    const metrics = TiktokBusinessTransformer.transform(rawRows, account.brand.name);
+    const metrics = TiktokBusinessTransformer.transform(rawRows, clientName);
     if (metrics.length > 0) {
       await TiktokBusinessRepository.saveMetrics(metrics);
     }
@@ -98,7 +97,7 @@ export class TiktokBusinessReportingService {
       success: true,
       accountId: account.id,
       advertiserId: account.advertiser_id,
-      client: account.brand.name,
+      client: clientName,
       start,
       end,
       count: metrics.length,
@@ -107,7 +106,7 @@ export class TiktokBusinessReportingService {
 
   async cronDaily() {
     const range = defaultRange();
-    const accounts = (await TiktokBusinessRepository.getAccounts({ assignedOnly: true })).filter(Boolean);
+    const accounts = (await TiktokBusinessRepository.getAccounts()).filter(Boolean);
     const results = [];
 
     for (const account of accounts) {

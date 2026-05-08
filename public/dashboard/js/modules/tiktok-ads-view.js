@@ -17,7 +17,7 @@ export const TiktokAdsView = {
                 </div>
                 <div class="flex flex-wrap gap-3">
                     <div class="space-y-1">
-                        <label class="text-[10px] uppercase font-bold text-gray-400">Cliente</label>
+                        <label class="text-[10px] uppercase font-bold text-gray-400">Cuenta</label>
                         <select id="adsClientFilter" class="block w-48 px-3 py-2 border rounded-lg text-sm bg-gray-50 font-bold">
                             <option value="">Cargando clientes...</option>
                         </select>
@@ -117,8 +117,9 @@ export const TiktokAdsView = {
         };
 
         const loadMetrics = async () => {
-            const client = clientFilter.value;
-            if (!client) return;
+            const selected = accounts.find(a => a.id === clientFilter.value);
+            if (!selected) return;
+            const client = selected.brand?.name || selected.advertiser_name || selected.advertiser_id;
 
             loadingState.classList.remove('hidden');
             tableBody.innerHTML = '';
@@ -182,9 +183,9 @@ export const TiktokAdsView = {
         };
 
         const syncSelected = async () => {
-            const selected = accounts.find(a => a.brand && a.brand.name === clientFilter.value);
+            const selected = accounts.find(a => a.id === clientFilter.value);
             if (!selected) {
-                toast('Asigna una cuenta TikTok Ads a esta marca desde Cuentas', 'red');
+                toast('Selecciona una cuenta TikTok Ads conectada', 'red');
                 return;
             }
             syncBtn.disabled = true;
@@ -205,22 +206,24 @@ export const TiktokAdsView = {
             }
         };
 
-        // Load TikTok Ads accounts assigned to brands
+        // Load all connected TikTok Ads accounts
         try {
             accounts = await ApiService.fetchTiktokBusinessAccounts();
-            const assigned = accounts.filter(a => a.brand);
-            const clients = [...new Set(assigned.map(a => a.brand.name))].sort();
-            clientFilter.innerHTML = clients.length
-                ? clients.map(c => `<option value="${c}">${c}</option>`).join('')
-                : '<option value="">Sin cuentas asignadas</option>';
+            clientFilter.innerHTML = accounts.length
+                ? accounts.map(a => {
+                    const label = a.brand?.name || a.advertiser_name || a.advertiser_id;
+                    const suffix = a.brand ? ` · ${a.advertiser_name || a.advertiser_id}` : ' · sin marca';
+                    return `<option value="${a.id}">${label}${suffix}</option>`;
+                  }).join('')
+                : '<option value="">Sin cuentas conectadas</option>';
 
-            if (clients.length > 0) {
+            if (accounts.length > 0) {
                 loadMetrics();
             } else {
                 tableBody.innerHTML = `
                     <tr>
                         <td colspan="6" class="px-6 py-10 text-center text-gray-400 text-sm">
-                            Conecta y asigna una cuenta TikTok Ads desde Cuentas para ver metricas.
+                            Conecta una cuenta TikTok Ads desde Cuentas para ver metricas.
                         </td>
                     </tr>
                 `;

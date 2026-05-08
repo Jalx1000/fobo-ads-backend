@@ -2,6 +2,10 @@ import crypto from 'crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../core/database/prisma.service';
 
+function isMissingTiktokBusinessTable(error: any): boolean {
+  return error?.code === 'P2010' && String(error?.meta?.message || error?.message || '').includes('tiktok_business_accounts');
+}
+
 export class TiktokBusinessRepository {
   private static mapAccount(row: any): any {
     if (!row) return null;
@@ -78,21 +82,26 @@ export class TiktokBusinessRepository {
       ? Prisma.sql`AND tba."brandId" IS NOT NULL`
       : Prisma.empty;
 
-    const rows = await prisma.$queryRaw<any[]>`
-      SELECT
-        tba.*,
-        b.id AS brand_id,
-        b.name AS brand_name,
-        b.slug AS brand_slug,
-        b.agency AS brand_agency
-      FROM "tiktok_business_accounts" tba
-      LEFT JOIN "brands" b ON b.id = tba."brandId"
-      WHERE tba."sync_enabled" = true
-      ${brandFilter}
-      ${assignedFilter}
-      ORDER BY b.name ASC NULLS LAST, tba."advertiser_name" ASC
-    `;
-    return rows.map(row => this.mapAccount(row));
+    try {
+      const rows = await prisma.$queryRaw<any[]>`
+        SELECT
+          tba.*,
+          b.id AS brand_id,
+          b.name AS brand_name,
+          b.slug AS brand_slug,
+          b.agency AS brand_agency
+        FROM "tiktok_business_accounts" tba
+        LEFT JOIN "brands" b ON b.id = tba."brandId"
+        WHERE tba."sync_enabled" = true
+        ${brandFilter}
+        ${assignedFilter}
+        ORDER BY b.name ASC NULLS LAST, tba."advertiser_name" ASC
+      `;
+      return rows.map(row => this.mapAccount(row));
+    } catch (error: any) {
+      if (isMissingTiktokBusinessTable(error)) return [];
+      throw error;
+    }
   }
 
   static async findAccount(id: string) {
