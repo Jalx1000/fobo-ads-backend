@@ -65,6 +65,39 @@ model TiktokBusinessMetric {
   @@map("tiktok_business_metrics")
 }
 
+model MetaMetric {
+  id              String   @id @default(uuid())
+  brandId         String?
+  meta_account_id String?
+  ad_account_id   String?
+  client          String
+  platform        String   @default("all") // facebook, instagram, audience_network, messenger
+  type            String   @default("ad")
+  date            String
+  campaign        String?
+  adset           String?
+  ad              String?
+  ad_id           String?
+  objective       String?
+  image_url       String?  @db.Text
+  impressions     Int      @default(0)
+  reach           Int      @default(0)
+  clicks          Int      @default(0)
+  ctr             Float    @default(0)
+  cpm             Float    @default(0)
+  spend           Float    @default(0)
+  conversions     Int      @default(0)
+  engagements     Int      @default(0)
+  cost_per_result Float    @default(0)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt      @map("updated_at")
+
+  @@unique([ad_account_id, date, platform, campaign, adset, ad, ad_id], name: "meta_metric_unique_constraint")
+  @@index([brandId, date])
+  @@index([client, date])
+  @@map("meta_metrics")
+}
+
 model OrganicMetric {
   id              String   @id @default(uuid())
   source          String   // 'facebook', 'instagram'

@@ -76,7 +76,6 @@ export const AdsView = {
             <option value="all">Todas</option>
             <option value="facebook">Facebook</option>
             <option value="instagram">Instagram</option>
-            <option value="tiktok">TikTok</option>
           </select>
         </div>
         <div class="space-y-1">
@@ -179,6 +178,29 @@ export const AdsView = {
           </div>
         </div>
 
+        <!-- TABLA POR MARCA -->
+        <div id="rptBrandSection" class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <div class="px-6 py-4 border-b border-gray-50">
+            <h3 class="text-sm font-bold text-gray-700">Performance por Marca</h3>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-[10px] font-bold text-gray-400 uppercase tracking-wide bg-gray-50">
+                  <th class="px-6 py-3 text-left">Marca</th>
+                  <th class="px-4 py-3 text-right">Inversión</th>
+                  <th class="px-4 py-3 text-right">Alcance</th>
+                  <th class="px-4 py-3 text-right">Impresiones</th>
+                  <th class="px-4 py-3 text-right">Clicks</th>
+                  <th class="px-4 py-3 text-right">Conv.</th>
+                  <th class="px-4 py-3 text-right">CPR</th>
+                </tr>
+              </thead>
+              <tbody id="rptBrandBody" class="divide-y divide-gray-50"></tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- MAPA MUNDIAL Y DISPOSITIVOS -->
         <div id="rptGeoSection" class="space-y-4">
           <!-- Mapa de calor mundial -->
@@ -274,8 +296,7 @@ export const AdsView = {
 
   _loadBrands: async () => {
     try {
-      const res    = await fetch('/brands');
-      const brands = await res.json();
+      const brands = await ApiService.fetchMetaMetricBrands();
       AdsView._allBrands = brands;
       AdsView._fillBrandSelect(brands);
     } catch(e) {
@@ -303,9 +324,9 @@ export const AdsView = {
       if (!grouped[g]) grouped[g] = [];
       grouped[g].push(b);
     });
-    sel.innerHTML = Object.entries(grouped).map(([agency, list]) =>
+    sel.innerHTML = '<option value="all">Todas las marcas</option>' + Object.entries(grouped).map(([agency, list]) =>
       `<optgroup label="${agency}">${list.map(b =>
-        `<option value="${b.slug}">${b.name}</option>`).join('')}</optgroup>`
+        `<option value="${b.slug}">${b.name}${b.metaAccountCount ? ` · ${b.metaAccountCount}` : ''}</option>`).join('')}</optgroup>`
     ).join('');
   },
 
@@ -325,21 +346,17 @@ export const AdsView = {
     document.getElementById('spinnerMsg').textContent = 'Verificando datos...';
 
     try {
-      const reportParams = { brandId, start, end, platform };
+      const agency = document.getElementById('agencyFilter').value;
+      const reportParams = { brandId, agency, start, end, platform };
       if (device !== 'all') reportParams.device = device;
 
-      const url = `/metrics/report?${new URLSearchParams(reportParams).toString()}`;
-      const [res, geoData, deviceData] = await Promise.all([
-        fetch(url),
-        ApiService.fetchGeoMetrics({ client: brandId, start, end, ...(device !== 'all' ? { device } : {}) }).catch(() => []),
-        ApiService.fetchDeviceMetrics({ client: brandId, start, end }).catch(() => []),
+      const [data, geoData, deviceData] = await Promise.all([
+        ApiService.fetchMetaMetricsReport(reportParams),
+        ApiService.fetchMetaMetricsGeo(reportParams).catch(() => []),
+        ApiService.fetchMetaMetricsDevices(reportParams).catch(() => []),
       ]);
 
-      const data = await res.json();
-
       document.getElementById('rptSpinner').classList.add('hidden');
-
-      if (!res.ok) throw new Error(data.error || 'Error del servidor');
 
       if (!data.hasAccounts) {
         document.getElementById('rptNoAccounts').classList.remove('hidden');
@@ -361,10 +378,14 @@ export const AdsView = {
   },
 
   _renderReport: (data, geoData, deviceData) => {
-    const { brand, period, synced, summary, byPlatform, organic, topPosts } = data;
+    const { scope, period, synced, summary, byPlatform, byBrand, organic, topPosts } = data;
 
-    document.getElementById('rptBrandName').textContent   = brand.name;
-    document.getElementById('rptPeriodLabel').textContent = `${period.start} → ${period.end}  ·  ${brand.agency}`;
+    const brandLabel = scope.brandId === 'all'
+      ? `Todas las marcas (${scope.brandCount})`
+      : (byBrand?.[0]?.brand?.name || 'Meta Ads');
+    const agencyLabel = scope.agency && scope.agency !== 'all' ? ` · ${scope.agency}` : '';
+    document.getElementById('rptBrandName').textContent   = brandLabel;
+    document.getElementById('rptPeriodLabel').textContent = `${period.start} → ${period.end}${agencyLabel} · ${scope.accountCount} cuenta(s)`;
 
     const badge = document.getElementById('rptSyncedBadge');
     synced ? badge.classList.remove('hidden') : badge.classList.add('hidden');
@@ -379,7 +400,8 @@ export const AdsView = {
     const platformIcons = {
       facebook:  '<i class="fab fa-facebook text-blue-600"></i>',
       instagram: '<i class="fab fa-instagram text-pink-500"></i>',
-      tiktok:    '<i class="fab fa-tiktok text-gray-800"></i>',
+      audience_network: '<i class="fas fa-network-wired text-gray-500"></i>',
+      messenger: '<i class="fab fa-facebook-messenger text-blue-500"></i>',
     };
 
     const totalRow = `
@@ -409,6 +431,28 @@ export const AdsView = {
           <td class="px-4 py-3 text-right font-mono">${fmt.usd(p.cpm)}</td>
           <td class="px-4 py-3 text-right">${fmt.pct(p.engagement_rate)}</td>
         </tr>`).join('') + totalRow;
+
+    const brandSection = document.getElementById('rptBrandSection');
+    const brandRows = byBrand || [];
+    if (brandRows.length > 1) {
+      brandSection.classList.remove('hidden');
+      document.getElementById('rptBrandBody').innerHTML = brandRows.map(row => `
+        <tr class="hover:bg-gray-50 transition-colors text-xs">
+          <td class="px-6 py-3">
+            <div class="font-bold text-gray-800">${row.brand?.name || 'Sin marca'}</div>
+            <div class="text-[10px] text-gray-400">${row.brand?.agency || ''}</div>
+          </td>
+          <td class="px-4 py-3 text-right font-mono">${fmt.usd(row.spend)}</td>
+          <td class="px-4 py-3 text-right">${fmt.mm(row.reach)}</td>
+          <td class="px-4 py-3 text-right">${fmt.mm(row.impressions)}</td>
+          <td class="px-4 py-3 text-right">${fmt.num(row.clicks)}</td>
+          <td class="px-4 py-3 text-right">${fmt.num(row.conversions)}</td>
+          <td class="px-4 py-3 text-right font-mono">${fmt.usd(row.cost_per_result)}</td>
+        </tr>
+      `).join('');
+    } else {
+      brandSection.classList.add('hidden');
+    }
 
     document.getElementById('rptFbFollowers').textContent = fmt.num(organic.facebook.followers);
     document.getElementById('rptFbNew').textContent       = organic.facebook.new_followers

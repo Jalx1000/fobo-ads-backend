@@ -28,6 +28,46 @@ export class ApiService {
         return res.json();
     }
 
+    static async fetchMetaMetricBrands(params = {}) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/meta-metrics/brands${query ? `?${query}` : ''}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchMetaMetricsReport(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/meta-metrics/report?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchMetaMetricsGeo(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/meta-metrics/geo?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchMetaMetricsDevices(params) {
+        const query = new URLSearchParams(params).toString();
+        const res = await fetch(`/meta-metrics/devices?${query}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
     static async fetchTiktokMetrics(params) {
         const query = new URLSearchParams({
             client: params.client,

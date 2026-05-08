@@ -6,6 +6,7 @@ import { AccountsController } from './modules/accounts/accounts.controller';
 import { MetaController } from './modules/meta/meta.controller';
 import { MetaAuthController } from './modules/meta/meta.auth.controller';
 import { MetaBmController } from './modules/meta/meta.bm.controller';
+import { MetaMetricsController } from './modules/meta-metrics/meta-metrics.controller';
 import { BrandsController } from './modules/meta/brands.controller';
 import { TiktokController } from './modules/tiktok/tiktok.controller';
 import { TiktokAuthController } from './modules/tiktok/tiktok.auth.controller';
@@ -36,6 +37,7 @@ export const createApp = async (): Promise<Application> => {
   const metaController = new MetaController();
   const metaAuthController = new MetaAuthController();
   const metaBmController = new MetaBmController();
+  const metaMetricsController = new MetaMetricsController();
   const brandsController = new BrandsController();
   const tiktokController = new TiktokController();
   const tiktokAuthController = new TiktokAuthController();
@@ -62,6 +64,13 @@ export const createApp = async (): Promise<Application> => {
   // Meta Sync
   app.get('/meta/sync', metaController.syncBusiness);
   app.get('/meta/sync/business', metaController.syncBusiness);
+
+  // Meta Metrics (SDK + tabla dedicada meta_metrics)
+  app.get('/meta-metrics/brands', metaMetricsController.brands);
+  app.get('/meta-metrics/report', metaMetricsController.report);
+  app.get('/meta-metrics/geo', metaMetricsController.geo);
+  app.get('/meta-metrics/devices', metaMetricsController.devices);
+  app.post('/meta-metrics/sync', metaMetricsController.sync);
 
   // Meta OAuth (por marca)
   app.get('/meta/auth', metaAuthController.login);
