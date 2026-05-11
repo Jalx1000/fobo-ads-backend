@@ -21,7 +21,16 @@ export interface MetaMetricInput {
   conversions?: number;
   engagements?: number;
   cost_per_result?: number;
+  actions_json?: any[];
 }
+
+// Default conversion action_types used when no brand config exists
+export const DEFAULT_CONVERSION_ACTIONS = [
+  'lead',
+  'onsite_conversion.lead_grouped',
+  'onsite_conversion.messaging_conversation_started',
+  'onsite_conversion.messaging_conversation_started_7d',
+];
 
 function numberValue(value: any): number {
   const n = Number(value);
@@ -38,19 +47,22 @@ function actionValue(actions: any[] | undefined, actionTypes: string[]): number 
 export class MetaMetricsTransformer {
   static transformAds(
     rows: any[],
-    context: { brandId?: string | null; metaAccountId?: string | null; adAccountId?: string | null; clientName: string },
+    context: {
+      brandId?: string | null;
+      metaAccountId?: string | null;
+      adAccountId?: string | null;
+      clientName: string;
+      conversionActionTypes?: string[];
+    },
   ): MetaMetricInput[] {
+    const conversionTypes = context.conversionActionTypes ?? DEFAULT_CONVERSION_ACTIONS;
     return rows.map((row) => {
       const spend = numberValue(row.spend);
       const impressions = numberValue(row.impressions);
       const clicks = numberValue(row.clicks);
-      const conversions = actionValue(row.actions, [
-        'lead',
-        'onsite_conversion.lead_grouped',
-        'onsite_conversion.messaging_conversation_started',
-        'onsite_conversion.messaging_conversation_started_7d',
-      ]);
-      const engagements = actionValue(row.actions, [
+      const rawActions: any[] = Array.isArray(row.actions) ? row.actions : [];
+      const conversions = actionValue(rawActions, conversionTypes);
+      const engagements = actionValue(rawActions, [
         'post_engagement',
         'page_engagement',
         'post_reaction',
@@ -82,6 +94,7 @@ export class MetaMetricsTransformer {
         conversions,
         engagements,
         cost_per_result: conversions > 0 ? spend / conversions : 0,
+        actions_json: rawActions,
       };
     });
   }

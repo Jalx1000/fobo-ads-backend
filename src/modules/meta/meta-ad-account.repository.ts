@@ -20,11 +20,11 @@ export class MetaAdAccountRepository {
     return prisma.$executeRaw`
       INSERT INTO "meta_ad_accounts" (
         "id", "brandId", "meta_account_id", "ad_account_id", "name", "account_id",
-        "access_token", "scope", "source", "expires_at"
+        "access_token", "scope", "source", "expires_at", "updated_at"
       ) VALUES (
         ${id}, ${data.brandId ?? null}, ${data.meta_account_id ?? null}, ${data.ad_account_id},
         ${data.name ?? null}, ${data.account_id ?? null}, ${data.access_token},
-        ${data.scope ?? null}, ${data.source ?? 'meta'}, ${data.expires_at ?? null}
+        ${data.scope ?? null}, ${data.source ?? 'meta'}, ${data.expires_at ?? null}, NOW()
       )
       ON CONFLICT ("ad_account_id") DO UPDATE SET
         "brandId" = EXCLUDED."brandId",

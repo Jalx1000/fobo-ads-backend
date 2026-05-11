@@ -12,7 +12,7 @@ export class PostsService {
   private apiClient;
 
   constructor() {
-    this.apiClient = createAxiosClient('https://graph.facebook.com/v25.0');
+    this.apiClient = createAxiosClient('https://graph.facebook.com/v25.0', 30000);
   }
 
   async syncPosts(startDate?: string, endDate?: string, client?: string): Promise<any> {
@@ -132,13 +132,22 @@ export class PostsService {
       if (since) params.since = since;
       if (until) params.until = until;
 
-      const res = await this.apiClient.get(`/${pageId}/posts`, { params });
-      return res.data.data || [];
+      let allPosts: any[] = [];
+      let res = await this.apiClient.get(`/${pageId}/posts`, { params });
+      allPosts = allPosts.concat(res.data.data || []);
+
+      // Paginate through all results
+      while (res.data?.paging?.next) {
+        res = await this.apiClient.get(res.data.paging.next);
+        allPosts = allPosts.concat(res.data.data || []);
+        await new Promise(r => setTimeout(r, 200));
+      }
+
+      return allPosts;
     } catch (error: any) {
       const code = error.response?.data?.error?.code;
       const message = error.response?.data?.error?.message || error.message;
 
-      // Tarea D: detectar error de permisos e indicar reconexión
       if (code === 10 || code === 200 || code === 190) {
         logger.warn(`[RECONNECT_REQUIRED] Page ${pageId}: ${message}. Reconnect via /cuentas to grant pages_read_engagement.`);
       } else {
@@ -204,11 +213,26 @@ export class PostsService {
       if (since) params.since = since;
       if (until) params.until = until;
 
-      const res = await this.apiClient.get(`/${igId}/media`, { params });
-      return res.data.data || [];
+      let allMedia: any[] = [];
+      let res = await this.apiClient.get(`/${igId}/media`, { params });
+      allMedia = allMedia.concat(res.data.data || []);
+
+      // Paginate through all results
+      while (res.data?.paging?.next) {
+        res = await this.apiClient.get(res.data.paging.next);
+        allMedia = allMedia.concat(res.data.data || []);
+        await new Promise(r => setTimeout(r, 200));
+      }
+
+      return allMedia;
     } catch (error: any) {
+      const code = error.response?.data?.error?.code;
       const message = error.response?.data?.error?.message || error.message;
-      logger.error(`Error fetching IG media for ${igId}: ${message}`);
+      if (code === 10 || code === 200) {
+        logger.warn(`[RECONNECT_REQUIRED] IG media ${igId}: ${message}`);
+      } else {
+        logger.error(`Error fetching IG media for ${igId}: ${message}`);
+      }
       return [];
     }
   }

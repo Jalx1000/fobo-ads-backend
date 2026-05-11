@@ -27,6 +27,18 @@ const AD_FIELDS = [
   AdsInsights.Fields.date_stop,
 ];
 
+// Campaign-level fields: no platform breakdown, no time_increment → reach is deduplicated
+const CAMPAIGN_FIELDS = [
+  AdsInsights.Fields.campaign_name,
+  AdsInsights.Fields.impressions,
+  AdsInsights.Fields.reach,
+  AdsInsights.Fields.clicks,
+  AdsInsights.Fields.spend,
+  AdsInsights.Fields.actions,
+  AdsInsights.Fields.date_start,
+  AdsInsights.Fields.date_stop,
+];
+
 const GEO_FIELDS = [
   AdsInsights.Fields.impressions,
   AdsInsights.Fields.reach,
@@ -69,6 +81,15 @@ export class MetaMetricsService {
       throw new Error(`La marca ${brandId} no tiene cuentas Meta conectadas. Conecta una cuenta primero.`);
     }
 
+    // Load brand report config to use the configured conversion action types
+    const reportConfig = await (prisma as any).brandReportConfig.findUnique({ where: { brandId } });
+    const conversionActionTypes: string[] | undefined =
+      reportConfig?.conversion_action_types
+        ? (Array.isArray(reportConfig.conversion_action_types)
+            ? reportConfig.conversion_action_types
+            : JSON.parse(reportConfig.conversion_action_types as string))
+        : undefined;
+
     let adsRecords = 0;
     let geoRecords = 0;
 
@@ -84,10 +105,26 @@ export class MetaMetricsService {
           metaAccountId: account.meta_account_id ?? null,
           adAccountId: account.ad_account_id,
           clientName,
+          conversionActionTypes,
         });
         adsRecords += await MetaMetricsRepository.upsertMetrics(transformed);
       } catch (error: any) {
         logger.error(`[meta-metrics] Ads sync fallo para ${clientName} (${account.ad_account_id}): ${error.message}`);
+      }
+
+      // Campaign-level reach: deduplicated across ads and days — stored separately
+      try {
+        const campaignData = await this.fetchCampaignLevelInsights(account.ad_account_id, token, start, end);
+        await MetaMetricsRepository.upsertCampaignStats(
+          campaignData,
+          account.ad_account_id,
+          account.brandId ?? brandId,
+          clientName,
+          conversionActionTypes,
+        );
+        logger.info(`[meta-metrics] Campaign-level reach: ${campaignData.length} campañas para ${clientName}`);
+      } catch (error: any) {
+        logger.error(`[meta-metrics] Campaign-level reach fallo para ${clientName}: ${error.message}`);
       }
 
       try {
@@ -144,10 +181,12 @@ export class MetaMetricsService {
       endDate: params.end,
     };
 
-    const [summary, byPlatform, byBrand, organic, topPosts] = await Promise.all([
+    const [summary, byPlatform, byBrand, campaigns, monthly, organic, topPosts] = await Promise.all([
       MetaMetricsRepository.getSummary(filters),
       MetaMetricsRepository.getByPlatform(filters),
       MetaMetricsRepository.getByBrand(filters),
+      MetaMetricsRepository.getCampaigns(filters),
+      MetaMetricsRepository.getMonthly(filters),
       MetaMetricsRepository.getOrganic(scope.clients, params.start, params.end),
       MetaMetricsRepository.getTopPosts(scope.clients, params.start, params.end),
     ]);
@@ -166,6 +205,8 @@ export class MetaMetricsService {
       summary: { ...summary, posts: topPosts.posts || 0 },
       byPlatform,
       byBrand,
+      campaigns,
+      monthly,
       organic,
       topPosts: { byReach: topPosts.byReach, byEngagement: topPosts.byEngagement },
     };
@@ -335,6 +376,22 @@ export class MetaMetricsService {
     return rows;
   }
 
+  // Fetch at campaign level — single row per campaign for the entire date range.
+  // reach here is deduplicated across all ads and all days in the period.
+  private async fetchCampaignLevelInsights(
+    adAccountId: string,
+    accessToken: string,
+    start: string,
+    end: string,
+  ): Promise<any[]> {
+    return this.fetchAllInsights(adAccountId, accessToken, CAMPAIGN_FIELDS, {
+      level: 'campaign',
+      time_range: { since: start, until: end },
+      // No time_increment → Meta returns one row per campaign for the full period
+      limit: 200,
+    });
+  }
+
   private async getBrandMetaSyncAccounts(brandId: string): Promise<MetaSyncAccount[]> {
     return (await MetaAdAccountRepository.findByBrand(brandId)).map((account: any) => ({
       id: account.id,
@@ -344,5 +401,49 @@ export class MetaMetricsService {
       ad_account_id: account.ad_account_id,
       access_token: account.access_token,
     }));
+  }
+
+  // ── REPORT CONFIG ──────────────────────────────────────────────────────
+
+  async getReportConfig(brandId: string) {
+    const config = await (prisma as any).brandReportConfig.findUnique({ where: { brandId } });
+    return config ?? null;
+  }
+
+  async saveReportConfig(brandId: string, data: {
+    conversion_action_types?: string[];
+    kpi_cards?: any[];
+    layout?: string;
+  }) {
+    return (prisma as any).brandReportConfig.upsert({
+      where: { brandId },
+      create: { brandId, ...data },
+      update: { ...data, updatedAt: new Date() },
+    });
+  }
+
+  async getAvailableActions(brandId: string, start?: string, end?: string): Promise<any[]> {
+    const where: any = { brandId };
+    if (start) where.date = { ...where.date, gte: start };
+    if (end)   where.date = { ...where.date, lte: end };
+
+    const rows = await (prisma as any).metaMetric.findMany({
+      where,
+      select: { actions_json: true },
+      take: 500,
+    });
+
+    const actionMap = new Map<string, number>();
+    for (const row of rows) {
+      const actions: any[] = Array.isArray(row.actions_json) ? row.actions_json : [];
+      for (const action of actions) {
+        if (!action.action_type) continue;
+        actionMap.set(action.action_type, (actionMap.get(action.action_type) || 0) + Number(action.value || 0));
+      }
+    }
+
+    return [...actionMap.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([action_type, total]) => ({ action_type, total: Math.round(total) }));
   }
 }

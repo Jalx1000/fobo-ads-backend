@@ -89,6 +89,7 @@ model MetaMetric {
   conversions     Int      @default(0)
   engagements     Int      @default(0)
   cost_per_result Float    @default(0)
+  actions_json    Json     @default("[]") @map("actions_json")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt      @map("updated_at")
 
@@ -96,6 +97,29 @@ model MetaMetric {
   @@index([brandId, date])
   @@index([client, date])
   @@map("meta_metrics")
+}
+
+// Campaign-level stats fetched without time_increment — reach is deduplicated across ads
+model MetaCampaignStat {
+  id            String   @id @default(uuid())
+  brandId       String?
+  ad_account_id String
+  client        String
+  campaign      String
+  date_start    String
+  date_end      String
+  reach         Int      @default(0)
+  impressions   Int      @default(0)
+  clicks        Int      @default(0)
+  spend         Float    @default(0)
+  conversions   Int      @default(0)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt      @map("updated_at")
+
+  @@unique([ad_account_id, campaign, date_start, date_end], name: "meta_campaign_stat_unique")
+  @@index([brandId])
+  @@index([client, date_start, date_end])
+  @@map("meta_campaign_stats")
 }
 
 model OrganicMetric {
@@ -226,8 +250,24 @@ model Brand {
   metaAdAccounts MetaAdAccount[] @relation("BrandMetaAdAccounts")
   socialAccounts SocialAccount[] @relation("BrandSocialAccounts")
   tiktokBusinessAccounts TiktokBusinessAccount[] @relation("BrandTiktokBusinessAccounts")
+  reportConfig   BrandReportConfig?
 
   @@map("brands")
+}
+
+model BrandReportConfig {
+  id                      String   @id @default(uuid())
+  brandId                 String   @unique
+  conversion_action_types Json     @default("[\"lead\",\"onsite_conversion.lead_grouped\",\"onsite_conversion.messaging_conversation_started\",\"onsite_conversion.messaging_conversation_started_7d\"]")
+  kpi_cards               Json     @default("[]")
+  layout                  String   @default("3col")
+  show_monthly_chart      Boolean  @default(true)
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt      @map("updated_at")
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@map("brand_report_configs")
 }
 
 model MetaAccount {

@@ -77,4 +77,70 @@ export class MetaMetricsController {
       res.status(500).json({ error: error.message });
     }
   };
+
+  getAdsets = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const filters = this.filters(req);
+      const campaign = req.query['campaign'] as string;
+      if (!campaign) { res.status(400).json({ error: 'Missing campaign param' }); return; }
+      const scope = await (this.service as any).resolveScope({ brandId: filters.brandId, agency: filters.agency });
+      res.json(await (require('./meta-metrics.repository').MetaMetricsRepository.getAdsets)(
+        campaign,
+        { brandIds: scope.brandIds, clients: scope.clients, platform: filters.platform, startDate: filters.start, endDate: filters.end }
+      ));
+    } catch (error: any) {
+      logger.error(`[meta-metrics] getAdsets failed: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
+  };
+
+  getAds = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const filters = this.filters(req);
+      const campaign = req.query['campaign'] as string;
+      const adset    = req.query['adset']    as string;
+      if (!campaign || !adset) { res.status(400).json({ error: 'Missing campaign/adset params' }); return; }
+      const scope = await (this.service as any).resolveScope({ brandId: filters.brandId, agency: filters.agency });
+      res.json(await (require('./meta-metrics.repository').MetaMetricsRepository.getAds)(
+        campaign, adset,
+        { brandIds: scope.brandIds, clients: scope.clients, platform: filters.platform, startDate: filters.start, endDate: filters.end }
+      ));
+    } catch (error: any) {
+      logger.error(`[meta-metrics] getAds failed: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
+  };
+
+  getConfig = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const brandId = req.params['brandId'] as string;
+      res.json(await this.service.getReportConfig(brandId));
+    } catch (error: any) {
+      logger.error(`[meta-metrics] getConfig failed: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
+  };
+
+  saveConfig = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const brandId = req.params['brandId'] as string;
+      const { conversion_action_types, kpi_cards, layout } = req.body || {};
+      res.json(await this.service.saveReportConfig(brandId, { conversion_action_types, kpi_cards, layout }));
+    } catch (error: any) {
+      logger.error(`[meta-metrics] saveConfig failed: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
+  };
+
+  getAvailableActions = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const brandId = req.params['brandId'] as string;
+      const start = req.query['start'] as string | undefined;
+      const end   = req.query['end']   as string | undefined;
+      res.json(await this.service.getAvailableActions(brandId, start, end));
+    } catch (error: any) {
+      logger.error(`[meta-metrics] getAvailableActions failed: ${error.message}`);
+      res.status(500).json({ error: error.message });
+    }
+  };
 }

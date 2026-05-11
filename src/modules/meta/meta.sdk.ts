@@ -1,3 +1,5 @@
+import { logger } from "../../core/utils/logger";
+
 const adsSdk = require('facebook-nodejs-business-sdk');
 
 const FacebookAdsApi = adsSdk.FacebookAdsApi;

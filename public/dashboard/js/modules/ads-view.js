@@ -1,50 +1,65 @@
 import { ApiService } from './api.js';
 
+// ─── Formatters ───────────────────────────────────────────────────────────────
 const fmt = {
-  usd: v => `$${(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`,
-  num: v => (v||0).toLocaleString('en-US'),
+  usd: v => `Bs. ${(v||0).toLocaleString('es-BO',{minimumFractionDigits:2,maximumFractionDigits:2})}`,
+  num: v => (v||0).toLocaleString('es-BO'),
   mm:  v => { const n=v||0; return n>=1e6?`${(n/1e6).toFixed(2)}MM`:n>=1e3?`${(n/1e3).toFixed(1)}K`:String(n); },
   pct: v => `${(v||0).toFixed(2)}%`,
 };
 
-const TILE_CFG = [
-  { id:'rptSpend', label:'Inversión',      icon:'fa-dollar-sign', color:'text-blue-600'   },
-  { id:'rptReach', label:'Alcance',         icon:'fa-users',       color:'text-green-600'  },
-  { id:'rptImpr',  label:'Impresiones',     icon:'fa-eye',         color:'text-purple-600' },
-  { id:'rptEngag', label:'Interacciones',   icon:'fa-heart',       color:'text-pink-600'   },
-  { id:'rptCPM',   label:'CPM Prom.',       icon:'fa-tag',         color:'text-orange-600' },
-  { id:'rptConv',  label:'Leads / Conv.',   icon:'fa-bullseye',    color:'text-indigo-600' },
+// ─── KPI card catalog ─────────────────────────────────────────────────────────
+const KPI_CATALOG = [
+  { key:'spend',          label:'Inversión',         icon:'fa-dollar-sign', color:'#3b82f6', fmt:'usd' },
+  { key:'reach',          label:'Alcance',            icon:'fa-users',       color:'#10b981', fmt:'mm'  },
+  { key:'impressions',    label:'Impresiones',        icon:'fa-eye',         color:'#8b5cf6', fmt:'mm'  },
+  { key:'clicks',         label:'Clics',              icon:'fa-mouse-pointer',color:'#f59e0b',fmt:'num' },
+  { key:'conversions',    label:'Leads / Conv.',      icon:'fa-bullseye',    color:'#6366f1', fmt:'num' },
+  { key:'cpm',            label:'CPM',                icon:'fa-tag',         color:'#f97316', fmt:'usd' },
+  { key:'ctr',            label:'CTR',                icon:'fa-percent',     color:'#ec4899', fmt:'pct' },
+  { key:'cpc',            label:'CPC',                icon:'fa-coins',       color:'#14b8a6', fmt:'usd' },
+  { key:'cost_per_result',label:'Costo / Resultado',  icon:'fa-chart-line',  color:'#ef4444', fmt:'usd' },
+  { key:'engagements',    label:'Interacciones',      icon:'fa-heart',       color:'#f43f5e', fmt:'num' },
 ];
 
-// Mapeo ISO alpha-2 → ID numérico TopoJSON (countries-110m)
-// Cubre los países más frecuentes para agencias LATAM + España + USA
+const DEFAULT_KPI_KEYS = ['spend','reach','impressions','conversions','cpm','cost_per_result'];
+
+// ─── ISO → TopoJSON map for world map ────────────────────────────────────────
 const ISO2_TO_TOPO_ID = {
-  MX:44, US:840, CO:170, AR:32, CL:152, PE:604, EC:218, VE:862,
-  BO:68, PY:600, UY:858, CR:188, PA:591, GT:320, HN:340, SV:222,
-  NI:558, DO:214, CU:192, PR:630, ES:724, BR:76, CA:124, GB:826,
-  DE:276, FR:250, IT:380, PT:620, NL:528, BE:56, CH:756, AU:36,
-  JP:392, CN:156, IN:356, KR:410, ZA:710, NG:566, EG:818, AE:784,
+  MX:44,US:840,CO:170,AR:32,CL:152,PE:604,EC:218,VE:862,
+  BO:68,PY:600,UY:858,CR:188,PA:591,GT:320,HN:340,SV:222,
+  NI:558,DO:214,CU:192,PR:630,ES:724,BR:76,CA:124,GB:826,
+  DE:276,FR:250,IT:380,PT:620,NL:528,BE:56,CH:756,AU:36,
+  JP:392,CN:156,IN:356,KR:410,ZA:710,NG:566,EG:818,AE:784,
 };
 
-const DEVICE_LABELS = {
-  mobile:       'Mobile',
-  desktop:      'Desktop',
-  connected_tv: 'Connected TV',
-  unknown:      'Desconocido',
-};
+// ─── GridStack instance + ApexCharts registry ────────────────────────────────
+let _grid = null;
+let _apexSpend = null;
+let _apexPlatform = null;
+let _apexMonthly = null;
 
-const DEVICE_ICONS = {
-  mobile:       'fa-mobile-alt',
-  desktop:      'fa-desktop',
-  connected_tv: 'fa-tv',
-  unknown:      'fa-question-circle',
-};
+function destroyApex() {
+  if (_apexSpend)    { _apexSpend.destroy();    _apexSpend    = null; }
+  if (_apexPlatform) { _apexPlatform.destroy();  _apexPlatform = null; }
+  if (_apexMonthly)  { _apexMonthly.destroy();   _apexMonthly  = null; }
+}
 
+function monthLabel(m) {
+  if (!m) return m;
+  const [y, mo] = m.split('-');
+  const names = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  return `${names[parseInt(mo,10)-1]} ${y.slice(2)}`;
+}
+
+// ─── Main view export ────────────────────────────────────────────────────────
 export const AdsView = {
   _allBrands: [],
+  _currentConfig: null,
+  _currentReport: null,
 
   render: async () => `
-    <div class="space-y-6 animate-fade-in">
+    <div class="space-y-6 animate-fade-in" id="adsRoot">
 
       <!-- FILTROS -->
       <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex flex-wrap gap-4 items-end">
@@ -57,9 +72,9 @@ export const AdsView = {
         <div class="space-y-1">
           <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Período</label>
           <div class="flex gap-2 items-center">
-            <input type="date" id="rptStart" name="fecha_start" class="px-3 py-2 border rounded-xl text-sm bg-gray-50">
+            <input type="date" id="rptStart" class="px-3 py-2 border rounded-xl text-sm bg-gray-50">
             <span class="text-gray-300 text-xs">→</span>
-            <input type="date" id="rptEnd" name="fecha_end" class="px-3 py-2 border rounded-xl text-sm bg-gray-50">
+            <input type="date" id="rptEnd"   class="px-3 py-2 border rounded-xl text-sm bg-gray-50">
           </div>
         </div>
         <div class="space-y-1">
@@ -70,616 +85,885 @@ export const AdsView = {
             <option value="instagram">Instagram</option>
           </select>
         </div>
-        <button id="btnLoadReport"
-          class="px-5 py-2 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition-all flex items-center gap-2">
-          <i class="fas fa-sync-alt text-xs"></i> Sincronizar
+        <button id="btnSync"
+          class="px-5 py-2 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition flex items-center gap-2">
+          <i class="fas fa-sync-alt text-xs" id="syncIcon"></i> Sincronizar
         </button>
+        <button id="btnConfig"
+          class="hidden px-5 py-2 border-2 border-blue-600 text-blue-600 text-sm font-bold rounded-xl hover:bg-blue-50 transition flex items-center gap-2">
+          <i class="fas fa-sliders-h text-xs"></i> Editar Informe
+        </button>
+        <div id="syncBadge" class="hidden ml-auto flex items-center gap-1 text-xs font-bold text-green-600 bg-green-50 px-3 py-1 rounded-full border border-green-200">
+          <i class="fas fa-sync-alt text-[10px]"></i> Datos actualizados
+        </div>
       </div>
 
       <!-- SPINNER -->
-      <div id="rptSpinner" class="hidden">
-        <div class="bg-white rounded-2xl border border-blue-100 p-12 text-center space-y-4">
-          <div class="flex justify-center">
-            <div class="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-          </div>
-          <p class="text-sm font-semibold text-gray-600" id="spinnerMsg">Obteniendo datos de Meta...</p>
-          <p class="text-xs text-gray-400">Esto puede tomar hasta 30 segundos la primera vez</p>
+      <div id="rptSpinner" class="hidden bg-white rounded-2xl border border-blue-100 p-16 text-center space-y-4">
+        <div class="flex justify-center">
+          <div class="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
         </div>
+        <p class="text-sm font-semibold text-gray-600" id="spinnerMsg">Cargando...</p>
       </div>
 
-      <!-- SIN CUENTAS CONECTADAS -->
-      <div id="rptNoAccounts" class="hidden">
-        <div class="bg-white rounded-2xl border border-yellow-100 p-12 text-center space-y-4">
-          <i class="fab fa-facebook text-4xl text-gray-300"></i>
-          <h3 class="font-bold text-gray-700">Sin cuentas Meta conectadas</h3>
-          <p class="text-sm text-gray-400">Esta marca no tiene cuentas de Facebook/Instagram conectadas aún.</p>
-          <a href="/cuentas" data-link
-             class="inline-block px-5 py-2 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition">
-            Conectar en Cuentas
-          </a>
-        </div>
+      <!-- SIN CUENTAS -->
+      <div id="rptNoAccounts" class="hidden bg-white rounded-2xl border border-yellow-100 p-16 text-center space-y-4">
+        <i class="fab fa-facebook text-5xl text-gray-200"></i>
+        <h3 class="font-bold text-gray-700">Sin cuentas Meta conectadas</h3>
+        <p class="text-sm text-gray-400">Esta marca no tiene cuentas de anuncios conectadas.</p>
+        <a href="/cuentas" data-link class="inline-block px-5 py-2 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition">
+          Conectar en Cuentas
+        </a>
       </div>
 
       <!-- SIN DATOS -->
-      <div id="rptNoData" class="hidden">
-        <div class="bg-white rounded-2xl border border-gray-100 p-12 text-center space-y-3">
-          <i class="fas fa-inbox text-4xl text-gray-300"></i>
-          <h3 class="font-bold text-gray-700">Sin datos para este período</h3>
-          <p class="text-sm text-gray-400">No se encontraron métricas para el rango de fechas seleccionado.</p>
+      <div id="rptNoData" class="hidden bg-white rounded-2xl border border-gray-100 p-16 text-center space-y-3">
+        <i class="fas fa-inbox text-5xl text-gray-200"></i>
+        <h3 class="font-bold text-gray-700">Sin datos para este período</h3>
+        <p class="text-sm text-gray-400">Haz clic en <strong>Sincronizar</strong> para traer datos desde Meta.</p>
+      </div>
+
+      <!-- SIN CONFIG: estado vacío de informe -->
+      <div id="rptUnconfigured" class="hidden bg-white rounded-2xl border-2 border-dashed border-blue-200 p-16 text-center space-y-4">
+        <div class="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center mx-auto">
+          <i class="fas fa-sliders-h text-2xl text-blue-400"></i>
         </div>
+        <h3 class="font-bold text-gray-700 text-lg">Informe no configurado</h3>
+        <p class="text-sm text-gray-400 max-w-sm mx-auto">Configura qué KPIs mostrar para esta marca y cuál es el evento de conversión principal.</p>
+        <button id="btnConfigureNow"
+          class="inline-flex items-center gap-2 px-6 py-2.5 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition">
+          <i class="fas fa-plus"></i> Crear Informe
+        </button>
       </div>
 
       <!-- CONTENIDO DEL REPORTE -->
       <div id="rptContent" class="hidden space-y-6">
 
-        <!-- Header de marca -->
+        <!-- Header -->
         <div class="flex items-center justify-between">
           <div>
             <h2 class="text-xl font-bold text-gray-900" id="rptBrandName"></h2>
             <p class="text-sm text-gray-400" id="rptPeriodLabel"></p>
           </div>
-          <span id="rptSyncedBadge" class="hidden text-xs bg-green-100 text-green-700 font-bold px-3 py-1 rounded-full">
-            <i class="fas fa-sync-alt text-[10px] mr-1"></i>Datos actualizados
-          </span>
         </div>
 
-        <!-- RESUMEN EJECUTIVO -->
-        <div>
-          <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3">Resumen Ejecutivo</p>
-          <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-            ${TILE_CFG.map(t => `
-              <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-2">
-                <div class="flex items-center gap-2">
-                  <i class="fas ${t.icon} ${t.color} text-xs"></i>
-                  <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wide">${t.label}</span>
-                </div>
-                <div class="text-xl font-bold text-gray-900" id="${t.id}">—</div>
-              </div>`).join('')}
+        <!-- KPI GridStack -->
+        <div class="grid-stack" id="kpiGrid"></div>
+
+        <!-- Monthly chart -->
+        <div id="monthlyChartWrap" class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+          <div class="text-xs font-bold text-gray-400 uppercase tracking-wide mb-4">Evolución mensual — Leads · Inversión · CPL · CTR</div>
+          <div id="chartMonthly"></div>
+        </div>
+
+        <!-- Charts row -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+            <div class="text-xs font-bold text-gray-400 uppercase tracking-wide mb-4">Inversión por plataforma</div>
+            <div id="chartSpend"></div>
+          </div>
+          <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+            <div class="text-xs font-bold text-gray-400 uppercase tracking-wide mb-4">Distribución plataforma</div>
+            <div id="chartPlatform"></div>
           </div>
         </div>
 
-        <!-- TABLA POR PLATAFORMA -->
-        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          <div class="px-6 py-4 border-b border-gray-50">
-            <h3 class="text-sm font-bold text-gray-700">Performance por Plataforma</h3>
+        <!-- By brand table -->
+        <div id="rptByBrand" class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden hidden">
+          <div class="px-5 py-4 border-b border-gray-50">
+            <div class="text-xs font-bold text-gray-400 uppercase tracking-wide">Por marca</div>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead>
-                <tr class="text-[10px] font-bold text-gray-400 uppercase tracking-wide bg-gray-50">
-                  <th class="px-6 py-3 text-left">Plataforma</th>
+            <table class="w-full text-sm" id="tblByBrand">
+              <thead class="bg-gray-50 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                <tr>
+                  <th class="px-4 py-3 text-left">Marca</th>
                   <th class="px-4 py-3 text-right">Inversión</th>
                   <th class="px-4 py-3 text-right">Alcance</th>
                   <th class="px-4 py-3 text-right">Impresiones</th>
-                  <th class="px-4 py-3 text-right">Interacciones</th>
-                  <th class="px-4 py-3 text-right">CPM</th>
-                  <th class="px-4 py-3 text-right">ER</th>
-                </tr>
-              </thead>
-              <tbody id="rptPlatformBody" class="divide-y divide-gray-50"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- TABLA POR MARCA -->
-        <div id="rptBrandSection" class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          <div class="px-6 py-4 border-b border-gray-50">
-            <h3 class="text-sm font-bold text-gray-700">Performance por Marca</h3>
-          </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead>
-                <tr class="text-[10px] font-bold text-gray-400 uppercase tracking-wide bg-gray-50">
-                  <th class="px-6 py-3 text-left">Marca</th>
-                  <th class="px-4 py-3 text-right">Inversión</th>
-                  <th class="px-4 py-3 text-right">Alcance</th>
-                  <th class="px-4 py-3 text-right">Impresiones</th>
-                  <th class="px-4 py-3 text-right">Clicks</th>
-                  <th class="px-4 py-3 text-right">Conv.</th>
+                  <th class="px-4 py-3 text-right">Leads</th>
                   <th class="px-4 py-3 text-right">CPR</th>
                 </tr>
               </thead>
-              <tbody id="rptBrandBody" class="divide-y divide-gray-50"></tbody>
+              <tbody id="tblByBrandBody"></tbody>
             </table>
           </div>
         </div>
 
-        <!-- MAPA MUNDIAL Y DISPOSITIVOS -->
-        <div id="rptGeoSection" class="space-y-4">
-          <!-- Mapa de calor mundial -->
-          <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div class="px-6 py-4 border-b border-gray-50 flex items-center justify-between flex-wrap gap-3">
-              <h3 class="text-sm font-bold text-gray-700">
-                <i class="fas fa-globe-americas text-blue-600 mr-2"></i>Distribución Geográfica
-              </h3>
-              <div class="flex items-center gap-3">
-                <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Métrica:</span>
-                <select id="geoMetricSelect" class="px-3 py-1.5 border rounded-lg text-xs bg-gray-50 font-semibold">
-                  <option value="spend">Inversión</option>
-                  <option value="impressions">Impresiones</option>
-                  <option value="clicks">Clics</option>
-                </select>
+        <!-- Expandable campaigns table -->
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-gray-50 flex items-center justify-between">
+            <div class="text-xs font-bold text-gray-400 uppercase tracking-wide">Campañas</div>
+            <span id="campaignCount" class="text-[10px] text-gray-400 font-semibold"></span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm" id="tblCampaigns">
+              <thead class="bg-gray-50 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                <tr>
+                  <th class="px-4 py-3 text-left w-8"></th>
+                  <th class="px-4 py-3 text-left">Campaña</th>
+                  <th class="px-4 py-3 text-right">Inversión</th>
+                  <th class="px-4 py-3 text-right">Alcance</th>
+                  <th class="px-4 py-3 text-right">Impresiones</th>
+                  <th class="px-4 py-3 text-right">Leads</th>
+                  <th class="px-4 py-3 text-right">CPL</th>
+                  <th class="px-4 py-3 text-right">CTR</th>
+                </tr>
+              </thead>
+              <tbody id="tblCampaignsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- PANEL LATERAL DE CONFIGURACIÓN -->
+    <div id="configPanel" class="hidden fixed inset-0 z-50 flex">
+      <div class="absolute inset-0 bg-black/40 backdrop-blur-sm" id="configOverlay"></div>
+      <div class="relative ml-auto w-full max-w-md bg-white h-full overflow-y-auto shadow-2xl flex flex-col">
+        <div class="px-6 py-5 border-b border-gray-100 flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold text-gray-900">Configurar Informe</h2>
+            <p class="text-xs text-gray-400 mt-0.5" id="configBrandLabel"></p>
+          </div>
+          <button id="configClose" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200 transition">
+            <i class="fas fa-times text-xs"></i>
+          </button>
+        </div>
+
+        <!-- Sección: Evento de conversión -->
+        <div class="px-6 py-5 border-b border-gray-50">
+          <div class="text-xs font-bold text-gray-700 uppercase tracking-wide mb-3">Evento de conversión</div>
+          <p class="text-xs text-gray-400 mb-3">Selecciona cuál acción cuenta como lead/conversión para esta marca.</p>
+          <div id="actionsList" class="space-y-2">
+            <div class="animate-pulse h-8 bg-gray-100 rounded-lg"></div>
+            <div class="animate-pulse h-8 bg-gray-100 rounded-lg"></div>
+            <div class="animate-pulse h-8 bg-gray-100 rounded-lg"></div>
+          </div>
+        </div>
+
+        <!-- Sección: Gráfico mensual -->
+        <div class="px-6 py-4 border-b border-gray-50">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold text-gray-700 uppercase tracking-wide">Gráfico mensual</div>
+              <p class="text-xs text-gray-400 mt-0.5">Evolución de Leads, Inversión, CPL y CTR por mes</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" id="monthlyChartToggle" class="sr-only" checked>
+              <div class="monthly-toggle w-9 h-5 rounded-full transition-colors bg-blue-600">
+                <div class="monthly-knob w-3.5 h-3.5 bg-white rounded-full shadow transition-transform mt-0.5 translate-x-4"></div>
               </div>
-            </div>
-            <div class="p-4">
-              <div id="worldMapContainer" class="w-full" style="min-height:320px;"></div>
-            </div>
-          </div>
-
-          <!-- Distribución por dispositivo -->
-          <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            <div class="px-6 py-4 border-b border-gray-50">
-              <h3 class="text-sm font-bold text-gray-700">
-                <i class="fas fa-mobile-alt text-blue-600 mr-2"></i>Distribución por Dispositivo
-              </h3>
-            </div>
-            <div class="p-6" id="deviceChartContainer"></div>
+            </label>
           </div>
         </div>
 
-        <!-- COMUNIDAD -->
-        <div>
-          <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3">Comunidad</p>
-          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-1">
-              <div class="flex items-center gap-2"><i class="fab fa-facebook text-blue-600 text-sm"></i>
-                <span class="text-[10px] font-bold text-gray-400 uppercase">Fans FB</span></div>
-              <div class="text-xl font-bold text-gray-900" id="rptFbFollowers">—</div>
-              <div class="text-xs text-green-500 font-semibold" id="rptFbNew"></div>
-            </div>
-            <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-1">
-              <div class="flex items-center gap-2"><i class="fab fa-instagram text-pink-500 text-sm"></i>
-                <span class="text-[10px] font-bold text-gray-400 uppercase">Seguidores IG</span></div>
-              <div class="text-xl font-bold text-gray-900" id="rptIgFollowers">—</div>
-              <div class="text-xs text-green-500 font-semibold" id="rptIgNew"></div>
-            </div>
-            <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-1">
-              <div class="flex items-center gap-2"><i class="fas fa-file-alt text-gray-500 text-sm"></i>
-                <span class="text-[10px] font-bold text-gray-400 uppercase">Publicaciones</span></div>
-              <div class="text-xl font-bold text-gray-900" id="rptPostCount">—</div>
-            </div>
-            <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-1">
-              <div class="flex items-center gap-2"><i class="fas fa-percent text-orange-500 text-sm"></i>
-                <span class="text-[10px] font-bold text-gray-400 uppercase">Eng. Rate</span></div>
-              <div class="text-xl font-bold text-gray-900" id="rptER">—</div>
-            </div>
-          </div>
+        <!-- Sección: KPI Cards -->
+        <div class="px-6 py-5 flex-1">
+          <div class="text-xs font-bold text-gray-700 uppercase tracking-wide mb-1">KPI Cards</div>
+          <p class="text-xs text-gray-400 mb-4">Arrastra para reordenar. Activa o desactiva cada métrica.</p>
+          <div id="kpiSortable" class="space-y-2"></div>
         </div>
 
-        <!-- TOP PUBLICACIONES -->
-        <div>
-          <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3">
-            Top Publicaciones — Awareness (Mayor Alcance)
-          </p>
-          <div id="rptTopReach" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+        <!-- Footer -->
+        <div class="px-6 py-5 border-t border-gray-100 flex gap-3">
+          <button id="configSave"
+            class="flex-1 px-5 py-2.5 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition">
+            Guardar
+          </button>
+          <button id="configCancel"
+            class="px-5 py-2.5 border border-gray-200 text-gray-600 text-sm font-bold rounded-xl hover:bg-gray-50 transition">
+            Cancelar
+          </button>
         </div>
-        <div>
-          <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3">
-            Top Publicaciones — Engagement (Mayor Interacciones)
-          </p>
-          <div id="rptTopEngag" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
-        </div>
-
       </div>
     </div>
   `,
 
   afterRender: async () => {
-    const now   = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0,10);
-    const end   = now.toISOString().slice(0,10);
-    document.getElementById('rptStart').value = start;
-    document.getElementById('rptEnd').value   = end;
+    // Default dates: last 30 days
+    const now = new Date();
+    const ago = new Date(Date.now() - 30 * 86400000);
+    document.getElementById('rptStart').value = ago.toISOString().slice(0,10);
+    document.getElementById('rptEnd').value   = now.toISOString().slice(0,10);
 
     await AdsView._loadBrands();
 
-    document.getElementById('btnLoadReport').addEventListener('click', () => AdsView._loadReport({ sync: true }));
-    await AdsView._loadReport();
+    document.getElementById('btnSync').addEventListener('click', () => AdsView._loadReport({ sync: true }));
+    document.getElementById('btnConfig').addEventListener('click', AdsView._openConfig);
+    document.getElementById('btnConfigureNow')?.addEventListener('click', AdsView._openConfig);
+    document.getElementById('configClose').addEventListener('click', AdsView._closeConfig);
+    document.getElementById('configOverlay').addEventListener('click', AdsView._closeConfig);
+    document.getElementById('configCancel').addEventListener('click', AdsView._closeConfig);
+    document.getElementById('configSave').addEventListener('click', AdsView._saveConfig);
+
+    AdsView._loadReport({ sync: false });
   },
 
+  // ── BRANDS ────────────────────────────────────────────────────────────────
   _loadBrands: async () => {
     try {
       const brands = await ApiService.fetchMetaMetricBrands();
       AdsView._allBrands = brands;
-      AdsView._fillBrandSelect(brands);
-    } catch(e) {
-      console.error('Error cargando marcas', e);
+      const sel = document.getElementById('brandFilter');
+      sel.innerHTML = '<option value="all">Todas las marcas</option>' +
+        brands.map(b => `<option value="${b.id}">${b.name}</option>`).join('');
+    } catch (e) {
+      console.error('Error loading brands:', e);
     }
   },
 
-  _fillBrandSelect: (brands) => {
-    const sel = document.getElementById('brandFilter');
-    if (!brands || !brands.length) {
-      sel.innerHTML = '<option value="">Sin marcas</option>';
-      return;
-    }
-    const grouped = {};
-    brands.forEach(b => {
-      const g = b.agency || 'Sin agencia';
-      if (!grouped[g]) grouped[g] = [];
-      grouped[g].push(b);
-    });
-    sel.innerHTML = '<option value="all">Todas las marcas</option>' + Object.entries(grouped).map(([agency, list]) =>
-      `<optgroup label="${agency}">${list.map(b =>
-        `<option value="${b.slug}">${b.name}${b.metaAccountCount ? ` · ${b.metaAccountCount}` : ''}</option>`).join('')}</optgroup>`
-    ).join('');
-  },
-
+  // ── LOAD REPORT ──────────────────────────────────────────────────────────
   _loadReport: async ({ sync = false } = {}) => {
     const brandId  = document.getElementById('brandFilter').value;
     const start    = document.getElementById('rptStart').value;
     const end      = document.getElementById('rptEnd').value;
     const platform = document.getElementById('rptPlatform').value;
 
-    if (!brandId || !start || !end) return;
+    if (!start || !end) return;
 
-    ['rptContent','rptNoData','rptNoAccounts'].forEach(id => {
-      document.getElementById(id)?.classList.add('hidden');
-    });
-    document.getElementById('rptSpinner').classList.remove('hidden');
-    document.getElementById('spinnerMsg').textContent = sync ? 'Sincronizando métricas de Meta...' : 'Cargando reporte...';
+    AdsView._show('rptSpinner');
+    document.getElementById('spinnerMsg').textContent = sync ? 'Sincronizando con Meta...' : 'Cargando reporte...';
+    document.getElementById('syncIcon').className = sync ? 'fas fa-spinner fa-spin text-xs' : 'fas fa-sync-alt text-xs';
+    document.getElementById('btnSync').disabled = true;
 
     try {
-      if (sync) await ApiService.syncMetaMetrics({ brandId, start, end });
-      const reportParams = { brandId, start, end, platform };
-      document.getElementById('spinnerMsg').textContent = 'Cargando reporte...';
+      if (sync) {
+        await ApiService.syncMetaMetrics({ brandId, start, end });
+        document.getElementById('spinnerMsg').textContent = 'Cargando reporte...';
+      }
 
-      const [data, geoData, deviceData] = await Promise.all([
-        ApiService.fetchMetaMetricsReport(reportParams),
-        ApiService.fetchMetaMetricsGeo(reportParams).catch(() => []),
-        ApiService.fetchMetaMetricsDevices(reportParams).catch(() => []),
+      const [data, config] = await Promise.all([
+        ApiService.fetchMetaMetricsReport({ brandId, start, end, platform }),
+        brandId && brandId !== 'all'
+          ? fetch(`/meta-metrics/brands/${brandId}/config`).then(r => r.json()).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
-      document.getElementById('rptSpinner').classList.add('hidden');
+      AdsView._currentReport = data;
+      AdsView._currentConfig = config;
 
-      if (!data.hasAccounts) {
-        document.getElementById('rptNoAccounts').classList.remove('hidden');
+      if (sync) document.getElementById('syncBadge').classList.remove('hidden');
+
+      if (!data.hasAccounts) { AdsView._show('rptNoAccounts'); return; }
+      if (!data.hasData)     {
+        // Has accounts but no data — show unconfigured or no data
+        if (!config && brandId && brandId !== 'all') {
+          AdsView._show('rptUnconfigured');
+        } else {
+          AdsView._show('rptNoData');
+        }
         return;
       }
-      if (!data.hasData) {
-        document.getElementById('rptNoData').classList.remove('hidden');
-        return;
-      }
 
-      if (sync) data.synced = true;
-      AdsView._renderReport(data, geoData, deviceData);
-      document.getElementById('rptContent').classList.remove('hidden');
-
-    } catch(e) {
-      document.getElementById('rptSpinner').classList.add('hidden');
-      document.getElementById('rptNoData').classList.remove('hidden');
-      console.error('Report error:', e);
+      AdsView._renderReport(data, config);
+    } catch (e) {
+      console.error('Error loading report:', e);
+      AdsView._show('rptNoData');
+    } finally {
+      document.getElementById('syncIcon').className = 'fas fa-sync-alt text-xs';
+      document.getElementById('btnSync').disabled = false;
     }
   },
 
-  _renderReport: (data, geoData, deviceData) => {
-    const { scope, period, synced, summary, byPlatform, byBrand, organic, topPosts } = data;
+  // ── RENDER REPORT ─────────────────────────────────────────────────────────
+  _renderReport: (data, config) => {
+    const { summary, byPlatform, byBrand, scope } = data;
+    const brandId = document.getElementById('brandFilter').value;
 
+    // Header
     const brandLabel = scope.brandId === 'all'
-      ? `Todas las marcas (${scope.brandCount})`
-      : (byBrand?.[0]?.brand?.name || 'Meta Ads');
-    document.getElementById('rptBrandName').textContent   = brandLabel;
-    document.getElementById('rptPeriodLabel').textContent = `${period.start} → ${period.end} · ${scope.accountCount} cuenta(s)`;
+      ? (scope.agency && scope.agency !== 'all' ? scope.agency : 'Todas las marcas')
+      : (AdsView._allBrands.find(b => b.id === scope.brandId)?.name || scope.brandId);
+    document.getElementById('rptBrandName').textContent = brandLabel;
+    document.getElementById('rptPeriodLabel').textContent =
+      `${data.period.start} → ${data.period.end}  ·  ${scope.accountCount} cuenta(s)`;
 
-    const badge = document.getElementById('rptSyncedBadge');
-    synced ? badge.classList.remove('hidden') : badge.classList.add('hidden');
-
-    document.getElementById('rptSpend').textContent = fmt.usd(summary.spend);
-    document.getElementById('rptReach').textContent = fmt.mm(summary.reach);
-    document.getElementById('rptImpr').textContent  = fmt.mm(summary.impressions);
-    document.getElementById('rptEngag').textContent = fmt.mm(summary.engagements);
-    document.getElementById('rptCPM').textContent   = fmt.usd(summary.cpm);
-    document.getElementById('rptConv').textContent  = fmt.num(summary.conversions);
-
-    const platformIcons = {
-      facebook:  '<i class="fab fa-facebook text-blue-600"></i>',
-      instagram: '<i class="fab fa-instagram text-pink-500"></i>',
-      audience_network: '<i class="fas fa-network-wired text-gray-500"></i>',
-      messenger: '<i class="fab fa-facebook-messenger text-blue-500"></i>',
-    };
-
-    const totalRow = `
-      <tr class="bg-gray-50 text-xs font-bold">
-        <td class="px-6 py-3 text-gray-700">TOTAL</td>
-        <td class="px-4 py-3 text-right font-mono">${fmt.usd(summary.spend)}</td>
-        <td class="px-4 py-3 text-right">${fmt.mm(summary.reach)}</td>
-        <td class="px-4 py-3 text-right">${fmt.mm(summary.impressions)}</td>
-        <td class="px-4 py-3 text-right">${fmt.mm(summary.engagements)}</td>
-        <td class="px-4 py-3 text-right font-mono">${fmt.usd(summary.cpm)}</td>
-        <td class="px-4 py-3 text-right">${fmt.pct(summary.engagement_rate)}</td>
-      </tr>`;
-
-    document.getElementById('rptPlatformBody').innerHTML =
-      byPlatform.map(p => `
-        <tr class="hover:bg-gray-50 transition-colors text-xs">
-          <td class="px-6 py-3 font-semibold text-gray-700">
-            <div class="flex items-center gap-2">
-              ${platformIcons[p.platform] || ''}
-              ${(p.platform||'').charAt(0).toUpperCase() + (p.platform||'').slice(1)}
-            </div>
-          </td>
-          <td class="px-4 py-3 text-right font-mono">${fmt.usd(p.spend)}</td>
-          <td class="px-4 py-3 text-right">${fmt.mm(p.reach)}</td>
-          <td class="px-4 py-3 text-right">${fmt.mm(p.impressions)}</td>
-          <td class="px-4 py-3 text-right">${fmt.mm(p.engagements)}</td>
-          <td class="px-4 py-3 text-right font-mono">${fmt.usd(p.cpm)}</td>
-          <td class="px-4 py-3 text-right">${fmt.pct(p.engagement_rate)}</td>
-        </tr>`).join('') + totalRow;
-
-    const brandSection = document.getElementById('rptBrandSection');
-    const brandRows = byBrand || [];
-    if (brandRows.length > 1) {
-      brandSection.classList.remove('hidden');
-      document.getElementById('rptBrandBody').innerHTML = brandRows.map(row => `
-        <tr class="hover:bg-gray-50 transition-colors text-xs">
-          <td class="px-6 py-3">
-            <div class="font-bold text-gray-800">${row.brand?.name || 'Sin marca'}</div>
-            <div class="text-[10px] text-gray-400">${row.brand?.agency || ''}</div>
-          </td>
-          <td class="px-4 py-3 text-right font-mono">${fmt.usd(row.spend)}</td>
-          <td class="px-4 py-3 text-right">${fmt.mm(row.reach)}</td>
-          <td class="px-4 py-3 text-right">${fmt.mm(row.impressions)}</td>
-          <td class="px-4 py-3 text-right">${fmt.num(row.clicks)}</td>
-          <td class="px-4 py-3 text-right">${fmt.num(row.conversions)}</td>
-          <td class="px-4 py-3 text-right font-mono">${fmt.usd(row.cost_per_result)}</td>
-        </tr>
-      `).join('');
-    } else {
-      brandSection.classList.add('hidden');
+    // Determine which KPI keys to show
+    let kpiKeys = DEFAULT_KPI_KEYS;
+    if (config?.kpi_cards && Array.isArray(config.kpi_cards) && config.kpi_cards.length > 0) {
+      kpiKeys = config.kpi_cards.map(c => c.key || c).filter(Boolean);
     }
 
-    document.getElementById('rptFbFollowers').textContent = fmt.num(organic.facebook.followers);
-    document.getElementById('rptFbNew').textContent       = organic.facebook.new_followers
-      ? `+${fmt.num(organic.facebook.new_followers)} nuevos` : '';
-    document.getElementById('rptIgFollowers').textContent = fmt.num(organic.instagram.followers);
-    document.getElementById('rptIgNew').textContent       = organic.instagram.new_followers
-      ? `+${fmt.num(organic.instagram.new_followers)} nuevos` : '';
-    document.getElementById('rptPostCount').textContent   = fmt.num(summary.posts);
-    document.getElementById('rptER').textContent          = fmt.pct(summary.engagement_rate);
+    // Show/hide config button
+    if (brandId && brandId !== 'all') {
+      document.getElementById('btnConfig').classList.remove('hidden');
+    }
 
-    const postCard = p => {
-      const date = new Date(p.published_at).toLocaleDateString('es-ES',{day:'numeric',month:'short'});
-      const icon = p.source === 'instagram'
-        ? 'fab fa-instagram text-pink-500'
-        : 'fab fa-facebook text-blue-600';
-      return `
-        <a href="${p.permalink||'#'}" target="_blank"
-           class="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow overflow-hidden block">
-          ${p.image_url
-            ? `<img src="${p.image_url}" class="w-full aspect-video object-cover"
-                    onerror="this.style.display='none'">`
-            : ''}
-          <div class="p-4 space-y-3">
-            <div class="flex items-center justify-between">
-              <i class="${icon} text-sm"></i>
-              <span class="text-[10px] text-gray-400 font-semibold">${date}</span>
-            </div>
-            <p class="text-xs text-gray-600 line-clamp-2">${p.content||p.title||''}</p>
-            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-gray-50 text-center">
-              <div>
-                <div class="text-[9px] text-gray-400 font-bold uppercase">Alcance</div>
-                <div class="text-sm font-bold">${fmt.mm(p.reach)}</div>
-              </div>
-              <div>
-                <div class="text-[9px] text-gray-400 font-bold uppercase">Interact.</div>
-                <div class="text-sm font-bold">${fmt.mm(p.engagements)}</div>
-              </div>
-              <div>
-                <div class="text-[9px] text-gray-400 font-bold uppercase">Impr.</div>
-                <div class="text-sm font-bold">${fmt.mm(p.impressions)}</div>
-              </div>
-            </div>
-          </div>
-        </a>`;
-    };
+    // Build KPI grid with GridStack
+    AdsView._buildKpiGrid(kpiKeys, summary);
 
-    const empty = '<p class="text-xs text-gray-400 col-span-3 py-6 text-center">Sin publicaciones en este período</p>';
-    document.getElementById('rptTopReach').innerHTML =
-      topPosts.byReach.length ? topPosts.byReach.map(postCard).join('') : empty;
-    document.getElementById('rptTopEngag').innerHTML =
-      topPosts.byEngagement.length ? topPosts.byEngagement.map(postCard).join('') : empty;
+    // Charts with ApexCharts
+    destroyApex();
+    AdsView._renderSpendChart(data);
+    AdsView._renderPlatformChart(byPlatform);
 
-    const geoMetricSelect = document.getElementById('geoMetricSelect');
-    AdsView._renderWorldMap(geoData, geoMetricSelect.value);
-    geoMetricSelect.addEventListener('change', () => {
-      AdsView._renderWorldMap(geoData, geoMetricSelect.value);
-    });
+    // Monthly chart
+    const showMonthly = !config?.show_monthly_chart === false; // default: true
+    const monthlyWrap = document.getElementById('monthlyChartWrap');
+    if (monthlyWrap) monthlyWrap.style.display = showMonthly === false ? 'none' : '';
+    AdsView._renderMonthlyChart(data.monthly || []);
 
-    AdsView._renderDeviceChart(deviceData);
+    // Tables
+    AdsView._renderByBrandTable(byBrand);
+    AdsView._renderCampaignTable(data.campaigns || []);
+
+    AdsView._show('rptContent');
   },
 
-  _renderWorldMap: async (geoData, metric) => {
-    const container = document.getElementById('worldMapContainer');
-    if (!container) return;
+  // ── KPI GRID (GridStack) ─────────────────────────────────────────────────
+  _buildKpiGrid: (kpiKeys, summary) => {
+    if (_grid) { _grid.destroy(false); _grid = null; }
+
+    const container = document.getElementById('kpiGrid');
     container.innerHTML = '';
 
-    if (!geoData || !geoData.length) {
-      container.innerHTML = `
-        <div class="flex flex-col items-center justify-center py-16 text-center">
-          <i class="fas fa-map text-4xl text-gray-200 mb-3"></i>
-          <p class="text-sm text-gray-400">Sin datos geográficos para este período</p>
-        </div>`;
-      return;
-    }
+    // GridStack needs children with gs-w / gs-h attributes
+    const cols = Math.min(kpiKeys.length, 6);
+    const cardW = Math.max(1, Math.floor(12 / cols));
 
-    let world;
-    try {
-      const res = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
-      world = await res.json();
-    } catch(e) {
-      container.innerHTML = `<p class="text-sm text-gray-400 text-center py-8">No se pudo cargar el mapa</p>`;
-      return;
-    }
+    kpiKeys.forEach((key, i) => {
+      const cfg = KPI_CATALOG.find(c => c.key === key);
+      if (!cfg) return;
 
-    // Construir lookup por ID numérico
-    const dataById = {};
-    geoData.forEach(d => {
-      const id = ISO2_TO_TOPO_ID[d.country];
-      if (id) dataById[id] = d;
+      const value = summary[key] ?? 0;
+      const display = fmt[cfg.fmt] ? fmt[cfg.fmt](value) : value;
+
+      const item = document.createElement('div');
+      item.className = 'grid-stack-item';
+      item.setAttribute('gs-w', String(cardW));
+      item.setAttribute('gs-h', '2');
+      item.setAttribute('gs-x', String((i % cols) * cardW));
+      item.setAttribute('gs-y', String(Math.floor(i / cols) * 2));
+      item.innerHTML = `
+        <div class="grid-stack-item-content">
+          <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 h-full flex flex-col justify-between hover:shadow-md transition-shadow">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">${cfg.label}</span>
+              <span class="w-8 h-8 rounded-xl flex items-center justify-center" style="background:${cfg.color}18">
+                <i class="fas ${cfg.icon} text-xs" style="color:${cfg.color}"></i>
+              </span>
+            </div>
+            <div class="mt-3">
+              <div class="text-2xl font-black text-gray-900">${display}</div>
+            </div>
+          </div>
+        </div>
+      `;
+      container.appendChild(item);
     });
 
-    const metricLabels = { spend: 'Inversión', impressions: 'Impresiones', clicks: 'Clics' };
-    const metricFmt    = { spend: fmt.usd, impressions: fmt.mm, clicks: fmt.num };
-
-    const values = geoData.map(d => d[metric] || 0).filter(v => v > 0);
-    const maxVal  = values.length ? Math.max(...values) : 1;
-
-    const colorScale = d3.scaleSequential()
-      .domain([0, maxVal])
-      .interpolator(d3.interpolateBlues);
-
-    const width  = container.clientWidth || 700;
-    const height = Math.round(width * 0.5);
-
-    const svg = d3.select(container)
-      .append('svg')
-      .attr('width', '100%')
-      .attr('viewBox', `0 0 ${width} ${height}`)
-      .attr('preserveAspectRatio', 'xMidYMid meet')
-      .style('font-family', 'Poppins, sans-serif');
-
-    const projection = d3.geoNaturalEarth1()
-      .scale(width / 6.3)
-      .translate([width / 2, height / 2]);
-
-    const path = d3.geoPath().projection(projection);
-
-    const countries = topojson.feature(world, world.objects.countries);
-
-    // Tooltip
-    const tooltip = d3.select(container)
-      .append('div')
-      .style('position', 'absolute')
-      .style('pointer-events', 'none')
-      .style('background', 'rgba(15,23,42,0.92)')
-      .style('color', '#fff')
-      .style('padding', '8px 12px')
-      .style('border-radius', '8px')
-      .style('font-size', '11px')
-      .style('line-height', '1.6')
-      .style('display', 'none')
-      .style('z-index', '100')
-      .style('white-space', 'nowrap');
-
-    // Posicionamiento relativo para el tooltip
-    d3.select(container).style('position', 'relative');
-
-    svg.selectAll('path')
-      .data(countries.features)
-      .join('path')
-      .attr('d', path)
-      .attr('fill', d => {
-        const row = dataById[d.id];
-        if (!row || !row[metric]) return '#e5e7eb';
-        return colorScale(row[metric]);
-      })
-      .attr('stroke', '#fff')
-      .attr('stroke-width', 0.4)
-      .style('cursor', d => dataById[d.id] ? 'pointer' : 'default')
-      .on('mousemove', (event, d) => {
-        const row = dataById[d.id];
-        if (!row) return;
-        const [mx, my] = d3.pointer(event, container);
-        tooltip
-          .style('display', 'block')
-          .style('left', `${mx + 14}px`)
-          .style('top',  `${my - 10}px`)
-          .html(`
-            <div style="font-weight:700;margin-bottom:4px">${row.country}</div>
-            <div>Inversión: <b>${fmt.usd(row.spend)}</b></div>
-            <div>Impresiones: <b>${fmt.mm(row.impressions)}</b></div>
-            <div>Clics: <b>${fmt.num(row.clicks)}</b></div>
-          `);
-      })
-      .on('mouseleave', () => tooltip.style('display', 'none'));
-
-    // Leyenda de color
-    const legendW = 140, legendH = 10;
-    const legendX = width - legendW - 20;
-    const legendY = height - 36;
-
-    const defs = svg.append('defs');
-    const grad = defs.append('linearGradient').attr('id', 'geoGradient');
-    grad.append('stop').attr('offset', '0%').attr('stop-color', colorScale(0));
-    grad.append('stop').attr('offset', '100%').attr('stop-color', colorScale(maxVal));
-
-    svg.append('rect')
-      .attr('x', legendX).attr('y', legendY)
-      .attr('width', legendW).attr('height', legendH)
-      .attr('rx', 3)
-      .style('fill', 'url(#geoGradient)');
-
-    svg.append('text')
-      .attr('x', legendX).attr('y', legendY - 4)
-      .style('font-size', '9px').style('fill', '#6b7280').style('font-weight', '600')
-      .text(metricLabels[metric] || metric);
-
-    svg.append('text')
-      .attr('x', legendX).attr('y', legendY + legendH + 11)
-      .style('font-size', '8px').style('fill', '#9ca3af')
-      .text('0');
-
-    svg.append('text')
-      .attr('x', legendX + legendW).attr('y', legendY + legendH + 11)
-      .style('font-size', '8px').style('fill', '#9ca3af')
-      .attr('text-anchor', 'end')
-      .text(metricFmt[metric](maxVal));
+    _grid = GridStack.init({
+      column: 12,
+      cellHeight: 70,
+      margin: 8,
+      disableResize: false,
+      animate: true,
+    }, container);
   },
 
-  _renderDeviceChart: (deviceData) => {
-    const container = document.getElementById('deviceChartContainer');
-    if (!container) return;
+  // ── APEX: Inversión diaria ────────────────────────────────────────────────
+  _renderSpendChart: (data) => {
+    const el = document.getElementById('chartSpend');
+    if (!el || typeof ApexCharts === 'undefined') return;
 
-    if (!deviceData || !deviceData.length) {
-      container.innerHTML = `
-        <div class="text-center py-8">
-          <i class="fas fa-mobile-alt text-3xl text-gray-200 mb-2"></i>
-          <p class="text-sm text-gray-400">Sin datos de dispositivos para este período</p>
-        </div>`;
+    // Build daily spend from byBrand or summary — use byPlatform for series
+    const byPlatform = data.byPlatform || [];
+    const platforms  = [...new Set(byPlatform.map(p => p.platform))];
+    const labels     = byPlatform.length ? byPlatform.map(p => p.platform) : ['Total'];
+    const spendData  = byPlatform.length ? byPlatform.map(p => +(p.spend||0).toFixed(2)) : [+(data.summary.spend||0).toFixed(2)];
+
+    _apexSpend = new ApexCharts(el, {
+      chart: { type: 'bar', height: 220, toolbar: { show: false }, fontFamily: 'Poppins, sans-serif' },
+      series: [{ name: 'Inversión', data: spendData }],
+      xaxis: { categories: labels.map(l => l.charAt(0).toUpperCase() + l.slice(1)) },
+      yaxis: { labels: { formatter: v => `Bs. ${(v||0).toLocaleString('es-BO',{maximumFractionDigits:0})}` } },
+      colors: ['#3b82f6'],
+      plotOptions: { bar: { borderRadius: 6, columnWidth: '50%' } },
+      dataLabels: { enabled: false },
+      grid: { borderColor: '#f1f5f9', strokeDashArray: 4 },
+      tooltip: { y: { formatter: v => fmt.usd(v) } },
+    });
+    _apexSpend.render();
+  },
+
+  // ── APEX: Por plataforma (donut) ──────────────────────────────────────────
+  _renderPlatformChart: (byPlatform) => {
+    const el = document.getElementById('chartPlatform');
+    if (!el || typeof ApexCharts === 'undefined' || !byPlatform?.length) return;
+
+    const labels = byPlatform.map(p => p.platform.charAt(0).toUpperCase() + p.platform.slice(1));
+    const series = byPlatform.map(p => +(p.spend||0).toFixed(2));
+
+    _apexPlatform = new ApexCharts(el, {
+      chart: { type: 'donut', height: 220, fontFamily: 'Poppins, sans-serif' },
+      series,
+      labels,
+      colors: ['#3b82f6','#ec4899','#8b5cf6','#f59e0b','#10b981'],
+      legend: { position: 'bottom', fontSize: '11px' },
+      plotOptions: { pie: { donut: { size: '65%' } } },
+      dataLabels: { formatter: (v) => `${v.toFixed(1)}%` },
+      tooltip: { y: { formatter: v => fmt.usd(v) } },
+    });
+    _apexPlatform.render();
+  },
+
+  // ── TABLES ────────────────────────────────────────────────────────────────
+  _renderByBrandTable: (byBrand) => {
+    const section = document.getElementById('rptByBrand');
+    const tbody   = document.getElementById('tblByBrandBody');
+    if (!byBrand?.length || byBrand.length < 2) { section.classList.add('hidden'); return; }
+
+    section.classList.remove('hidden');
+    tbody.innerHTML = byBrand.map(row => `
+      <tr class="border-t border-gray-50 hover:bg-gray-50 transition">
+        <td class="px-4 py-3 font-semibold text-gray-800">${row.client || row.brand || '—'}</td>
+        <td class="px-4 py-3 text-right font-mono text-sm">${fmt.usd(row.spend)}</td>
+        <td class="px-4 py-3 text-right text-sm">${fmt.mm(row.reach)}</td>
+        <td class="px-4 py-3 text-right text-sm">${fmt.mm(row.impressions)}</td>
+        <td class="px-4 py-3 text-right font-bold text-blue-600">${fmt.num(row.conversions)}</td>
+        <td class="px-4 py-3 text-right font-mono text-sm">${fmt.usd(row.cost_per_result)}</td>
+      </tr>
+    `).join('');
+  },
+
+  _renderCampaignTable: (campaigns) => {
+    const tbody   = document.getElementById('tblCampaignsBody');
+    const counter = document.getElementById('campaignCount');
+    if (!tbody) return;
+
+    if (counter) counter.textContent = campaigns.length ? `${campaigns.length} campañas` : '';
+
+    // Show approximate reach note if no campaign-level stats available
+    let anyApprox = campaigns.some(r => r.reach_approximate);
+    const reachHeader = document.querySelector('#tblCampaigns thead th:nth-child(4)');
+    if (reachHeader) {
+      reachHeader.innerHTML = anyApprox
+        ? 'Alcance <span class="text-amber-400 font-normal" title="Datos aproximados — sincroniza para alcance exacto deduplicado">~</span>'
+        : 'Alcance';
+    }
+
+    if (!campaigns.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-8 text-center text-gray-400 text-sm">Sin datos de campaña para este período</td></tr>';
       return;
     }
 
-    const totalImpr = deviceData.reduce((s, d) => s + (d.impressions || 0), 0) || 1;
-    const sorted    = [...deviceData].sort((a, b) => (b.impressions || 0) - (a.impressions || 0));
+    anyApprox = campaigns.some(r => r.reach_approximate);
 
-    const colorMap = {
-      mobile:       'bg-blue-500',
-      desktop:      'bg-indigo-500',
-      connected_tv: 'bg-purple-500',
-      unknown:      'bg-gray-400',
-    };
+    tbody.innerHTML = campaigns.map((row, idx) => `
+      <tr class="campaign-row border-t border-gray-50 hover:bg-gray-50 transition cursor-pointer"
+          data-campaign="${encodeURIComponent(row.campaign)}" data-idx="${idx}">
+        <td class="px-4 py-3">
+          <button class="expand-btn w-5 h-5 rounded flex items-center justify-center bg-gray-100 hover:bg-blue-100 transition text-gray-400 hover:text-blue-600">
+            <i class="fas fa-chevron-right text-[9px] expand-icon transition-transform"></i>
+          </button>
+        </td>
+        <td class="px-4 py-3 font-semibold text-gray-800 max-w-xs">
+          <div class="truncate" title="${row.campaign}">${row.campaign || '—'}</div>
+        </td>
+        <td class="px-4 py-3 text-right font-mono text-sm">${fmt.usd(row.spend)}</td>
+        <td class="px-4 py-3 text-right text-sm ${row.reach_approximate ? 'text-amber-500' : 'text-gray-600'}">
+          ${fmt.mm(row.reach)}${row.reach_approximate ? ' <span title="Alcance aproximado — sincroniza para datos exactos" class="text-[9px] cursor-help">~</span>' : ''}
+        </td>
+        <td class="px-4 py-3 text-right text-sm text-gray-600">${fmt.mm(row.impressions)}</td>
+        <td class="px-4 py-3 text-right font-bold text-blue-600">${fmt.num(row.conversions)}</td>
+        <td class="px-4 py-3 text-right font-mono text-sm">${fmt.usd(row.cost_per_result)}</td>
+        <td class="px-4 py-3 text-right text-sm">${fmt.pct(row.ctr)}</td>
+      </tr>
+      <tr class="adset-container hidden" id="adsets-${idx}">
+        <td colspan="8" class="p-0 bg-gray-50/50">
+          <div class="adset-content pl-10 pr-4"></div>
+        </td>
+      </tr>
+    `).join('');
 
-    container.innerHTML = `
-      <div class="space-y-4">
-        ${sorted.map(d => {
-          const pct     = totalImpr > 0 ? ((d.impressions || 0) / totalImpr * 100) : 0;
-          const label   = DEVICE_LABELS[d.device_platform] || d.device_platform;
-          const icon    = DEVICE_ICONS[d.device_platform]  || 'fa-question-circle';
-          const barColor = colorMap[d.device_platform] || 'bg-gray-400';
-          return `
-            <div class="space-y-1.5">
-              <div class="flex items-center justify-between text-xs">
-                <div class="flex items-center gap-2 font-semibold text-gray-700">
-                  <i class="fas ${icon} text-blue-500 w-4 text-center"></i>
-                  ${label}
-                </div>
-                <div class="flex items-center gap-3 text-gray-500">
-                  <span>${fmt.mm(d.impressions)} impr.</span>
-                  <span class="font-bold text-gray-700 w-12 text-right">${pct.toFixed(1)}%</span>
-                </div>
-              </div>
-              <div class="w-full bg-gray-100 rounded-full h-2">
-                <div class="${barColor} h-2 rounded-full transition-all duration-500"
-                     style="width:${pct.toFixed(2)}%"></div>
-              </div>
-              <div class="flex gap-4 text-[10px] text-gray-400">
-                <span>Spend: ${fmt.usd(d.spend)}</span>
-                <span>Clics: ${fmt.num(d.clicks)}</span>
-                <span>Alcance: ${fmt.mm(d.reach)}</span>
-              </div>
-            </div>`;
-        }).join('')}
+    // Wire expand buttons
+    tbody.querySelectorAll('.campaign-row').forEach(row => {
+      row.addEventListener('click', () => AdsView._toggleCampaign(row));
+    });
+  },
+
+  _toggleCampaign: async (row) => {
+    const idx      = row.dataset.idx;
+    const campaign = decodeURIComponent(row.dataset.campaign);
+    const container= document.getElementById(`adsets-${idx}`);
+    const icon     = row.querySelector('.expand-icon');
+    if (!container) return;
+
+    const isOpen = !container.classList.contains('hidden');
+    if (isOpen) {
+      container.classList.add('hidden');
+      icon.style.transform = 'rotate(0deg)';
+      return;
+    }
+
+    icon.style.transform = 'rotate(90deg)';
+    container.classList.remove('hidden');
+    const content = container.querySelector('.adset-content');
+    content.innerHTML = '<div class="py-4 text-xs text-gray-400 text-center"><i class="fas fa-spinner fa-spin mr-1"></i>Cargando adsets...</div>';
+
+    try {
+      const brandId  = document.getElementById('brandFilter').value;
+      const start    = document.getElementById('rptStart').value;
+      const end      = document.getElementById('rptEnd').value;
+      const platform = document.getElementById('rptPlatform').value;
+      const params   = new URLSearchParams({ brandId, start, end, platform, campaign });
+      const res      = await fetch(`/meta-metrics/adsets?${params}`);
+      const adsets   = await res.json();
+
+      if (!adsets.length) { content.innerHTML = '<div class="py-3 px-4 text-xs text-gray-400">Sin adsets</div>'; return; }
+
+      content.innerHTML = `
+        <table class="w-full text-xs mb-2">
+          <thead class="text-[9px] font-bold text-gray-400 uppercase">
+            <tr>
+              <th class="py-2 pr-2 text-left w-6"></th>
+              <th class="py-2 pr-4 text-left">Adset</th>
+              <th class="py-2 text-right">Inversión</th>
+              <th class="py-2 text-right">Leads</th>
+              <th class="py-2 text-right">CPL</th>
+              <th class="py-2 text-right">CTR</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${adsets.map((a, ai) => `
+              <tr class="adset-row border-t border-gray-100 hover:bg-white cursor-pointer"
+                  data-campaign="${encodeURIComponent(campaign)}" data-adset="${encodeURIComponent(a.adset)}" data-ai="${ai}-${idx}">
+                <td class="py-2 pr-2">
+                  <button class="expand-adset-btn w-4 h-4 rounded flex items-center justify-center bg-gray-200 hover:bg-blue-100 transition text-gray-400">
+                    <i class="fas fa-chevron-right text-[8px] expand-adset-icon transition-transform"></i>
+                  </button>
+                </td>
+                <td class="py-2 pr-4 font-medium text-gray-700 max-w-xs truncate" title="${a.adset}">${a.adset || '—'}</td>
+                <td class="py-2 text-right font-mono">${fmt.usd(a.spend)}</td>
+                <td class="py-2 text-right font-bold text-blue-600">${fmt.num(a.conversions)}</td>
+                <td class="py-2 text-right font-mono">${fmt.usd(a.cost_per_result)}</td>
+                <td class="py-2 text-right">${fmt.pct(a.ctr)}</td>
+              </tr>
+              <tr class="ads-container hidden" id="ads-${ai}-${idx}">
+                <td colspan="6" class="p-0">
+                  <div class="ads-content pl-8 pr-2 bg-blue-50/30"></div>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+
+      content.querySelectorAll('.adset-row').forEach(aRow => {
+        aRow.addEventListener('click', () => AdsView._toggleAdset(aRow));
+      });
+    } catch (e) {
+      content.innerHTML = '<div class="py-3 px-4 text-xs text-red-400">Error cargando adsets</div>';
+    }
+  },
+
+  _toggleAdset: async (aRow) => {
+    const campaign = decodeURIComponent(aRow.dataset.campaign);
+    const adset    = decodeURIComponent(aRow.dataset.adset);
+    const ai       = aRow.dataset.ai;
+    const container= document.getElementById(`ads-${ai}`);
+    const icon     = aRow.querySelector('.expand-adset-icon');
+    if (!container) return;
+
+    const isOpen = !container.classList.contains('hidden');
+    if (isOpen) { container.classList.add('hidden'); icon.style.transform = 'rotate(0deg)'; return; }
+
+    icon.style.transform = 'rotate(90deg)';
+    container.classList.remove('hidden');
+    const content = container.querySelector('.ads-content');
+    content.innerHTML = '<div class="py-3 text-xs text-gray-400 text-center"><i class="fas fa-spinner fa-spin mr-1"></i>Cargando anuncios...</div>';
+
+    try {
+      const brandId  = document.getElementById('brandFilter').value;
+      const start    = document.getElementById('rptStart').value;
+      const end      = document.getElementById('rptEnd').value;
+      const platform = document.getElementById('rptPlatform').value;
+      const params   = new URLSearchParams({ brandId, start, end, platform, campaign, adset });
+      const res      = await fetch(`/meta-metrics/ads?${params}`);
+      const ads      = await res.json();
+
+      if (!ads.length) { content.innerHTML = '<div class="py-2 px-4 text-xs text-gray-400">Sin anuncios</div>'; return; }
+
+      content.innerHTML = `
+        <table class="w-full text-xs py-1">
+          <tbody>
+            ${ads.map(ad => `
+              <tr class="border-t border-blue-100/50 hover:bg-white/50">
+                <td class="py-2 pl-2 pr-3 w-8">
+                  ${ad.image_url
+                    ? `<img src="${ad.image_url}" class="w-7 h-7 rounded object-cover border" onerror="this.style.display='none'">`
+                    : `<div class="w-7 h-7 rounded bg-gray-200 flex items-center justify-center"><i class="fas fa-image text-[9px] text-gray-400"></i></div>`}
+                </td>
+                <td class="py-2 pr-4 font-medium text-gray-600 max-w-xs truncate" title="${ad.ad}">${ad.ad || '—'}</td>
+                <td class="py-2 text-right font-mono text-gray-700">${fmt.usd(ad.spend)}</td>
+                <td class="py-2 text-right text-blue-600 font-bold">${fmt.num(ad.conversions)}</td>
+                <td class="py-2 text-right font-mono text-gray-600">${fmt.usd(ad.cost_per_result)}</td>
+                <td class="py-2 text-right text-gray-500">${fmt.pct(ad.ctr)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    } catch (e) {
+      content.innerHTML = '<div class="py-2 px-4 text-xs text-red-400">Error cargando anuncios</div>';
+    }
+  },
+
+  // ── MONTHLY CHART ─────────────────────────────────────────────────────────
+  _renderMonthlyChart: (monthly) => {
+    const el = document.getElementById('chartMonthly');
+    if (!el || typeof ApexCharts === 'undefined') return;
+    if (_apexMonthly) { _apexMonthly.destroy(); _apexMonthly = null; }
+
+    if (!monthly.length) {
+      el.innerHTML = '<div class="py-8 text-center text-xs text-gray-400">Sin datos mensuales para el período</div>';
+      return;
+    }
+
+    const labels      = monthly.map(m => monthLabel(m.month));
+    const spendData   = monthly.map(m => +(m.spend || 0).toFixed(2));
+    const leadsData   = monthly.map(m => Math.round(m.conversions || 0));
+    const cplData     = monthly.map(m => +(m.cpl || 0).toFixed(2));
+    const ctrData     = monthly.map(m => +(m.ctr || 0).toFixed(2));
+
+    _apexMonthly = new ApexCharts(el, {
+      chart: {
+        type: 'bar',
+        height: 280,
+        toolbar: { show: false },
+        fontFamily: 'Poppins, sans-serif',
+      },
+      series: [
+        { name: 'Inversión ($)',  type: 'bar',  data: spendData },
+        { name: 'Leads',          type: 'bar',  data: leadsData },
+        { name: 'CPL ($)',        type: 'line', data: cplData   },
+        { name: 'CTR (%)',        type: 'line', data: ctrData   },
+      ],
+      xaxis: { categories: labels },
+      yaxis: [
+        {
+          title: { text: 'Inversión ($)', style: { fontSize: '10px', color: '#3b82f6' } },
+          labels: { formatter: v => `Bs. ${(v||0).toLocaleString('es-BO',{maximumFractionDigits:0})}`, style: { colors: '#3b82f6' } },
+        },
+        {
+          opposite: false,
+          show: false, // hidden — shares scale with Inversión visually; Leads shown via bar
+        },
+        {
+          opposite: true,
+          title: { text: 'CPL ($) / CTR (%)', style: { fontSize: '10px', color: '#f97316' } },
+          labels: { formatter: v => `${(v||0).toFixed(1)}`, style: { colors: '#f97316' } },
+        },
+        {
+          opposite: true,
+          show: false,
+        },
+      ],
+      colors: ['#3b82f6', '#10b981', '#f97316', '#8b5cf6'],
+      stroke: { width: [0, 0, 2.5, 2.5], curve: 'smooth' },
+      markers: { size: [0, 0, 4, 4] },
+      plotOptions: { bar: { borderRadius: 4, columnWidth: '55%' } },
+      dataLabels: { enabled: false },
+      legend: { position: 'top', fontSize: '11px' },
+      grid: { borderColor: '#f1f5f9', strokeDashArray: 4 },
+      tooltip: {
+        shared: true,
+        intersect: false,
+        y: [
+          { formatter: v => fmt.usd(v) },
+          { formatter: v => fmt.num(v) },
+          { formatter: v => fmt.usd(v) },
+          { formatter: v => fmt.pct(v) },
+        ],
+      },
+    });
+    _apexMonthly.render();
+  },
+
+  // ── CONFIG PANEL ──────────────────────────────────────────────────────────
+  _openConfig: async () => {
+    const brandId = document.getElementById('brandFilter').value;
+    if (!brandId || brandId === 'all') {
+      alert('Selecciona una marca específica para configurar su informe.');
+      return;
+    }
+    const brand = AdsView._allBrands.find(b => b.id === brandId);
+    document.getElementById('configBrandLabel').textContent = brand?.name || brandId;
+    document.getElementById('configPanel').classList.remove('hidden');
+
+    // Sync monthly chart toggle with saved config
+    const toggle = document.getElementById('monthlyChartToggle');
+    const knob   = toggle?.closest('label')?.querySelector('.monthly-knob');
+    const bar    = toggle?.closest('label')?.querySelector('.monthly-toggle');
+    const showMonthly = AdsView._currentConfig?.show_monthly_chart !== false;
+    if (toggle) toggle.checked = showMonthly;
+    if (bar)  bar.className  = `monthly-toggle w-9 h-5 rounded-full transition-colors ${showMonthly ? 'bg-blue-600' : 'bg-gray-200'}`;
+    if (knob) knob.className = `monthly-knob w-3.5 h-3.5 bg-white rounded-full shadow transition-transform mt-0.5 ${showMonthly ? 'translate-x-4' : 'translate-x-0.5'}`;
+
+    toggle?.addEventListener('change', () => {
+      const on = toggle.checked;
+      if (bar)  bar.className  = `monthly-toggle w-9 h-5 rounded-full transition-colors ${on ? 'bg-blue-600' : 'bg-gray-200'}`;
+      if (knob) knob.className = `monthly-knob w-3.5 h-3.5 bg-white rounded-full shadow transition-transform mt-0.5 ${on ? 'translate-x-4' : 'translate-x-0.5'}`;
+    });
+
+    // Load available actions for this brand
+    AdsView._loadConfigActions(brandId);
+    AdsView._renderKpiSortable();
+  },
+
+  _closeConfig: () => {
+    document.getElementById('configPanel').classList.add('hidden');
+  },
+
+  _loadConfigActions: async (brandId) => {
+    const start = document.getElementById('rptStart').value;
+    const end   = document.getElementById('rptEnd').value;
+    const list  = document.getElementById('actionsList');
+
+    try {
+      const res     = await fetch(`/meta-metrics/brands/${brandId}/actions?start=${start}&end=${end}`);
+      const actions = await res.json();
+
+      const config  = AdsView._currentConfig;
+      const selected = config?.conversion_action_types
+        ? (Array.isArray(config.conversion_action_types) ? config.conversion_action_types : JSON.parse(config.conversion_action_types))
+        : ['lead','onsite_conversion.lead_grouped','onsite_conversion.messaging_conversation_started'];
+
+      if (!actions.length) {
+        list.innerHTML = '<p class="text-xs text-gray-400">No hay acciones disponibles. Sincroniza primero.</p>';
+        return;
+      }
+
+      list.innerHTML = actions.map(a => `
+        <label class="flex items-center justify-between gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 cursor-pointer transition">
+          <div class="flex items-center gap-2 min-w-0">
+            <input type="checkbox" class="action-check w-4 h-4 accent-blue-600 flex-shrink-0" value="${a.action_type}"
+              ${selected.includes(a.action_type) ? 'checked' : ''}>
+            <span class="text-xs font-semibold text-gray-700 truncate">${a.action_type}</span>
+          </div>
+          <span class="text-xs font-bold text-blue-600 flex-shrink-0 ml-2">${fmt.num(a.total)}</span>
+        </label>
+      `).join('');
+    } catch (e) {
+      list.innerHTML = '<p class="text-xs text-red-400">Error cargando acciones. Intenta de nuevo.</p>';
+    }
+  },
+
+  _renderKpiSortable: () => {
+    const container = document.getElementById('kpiSortable');
+    const config    = AdsView._currentConfig;
+    const active    = config?.kpi_cards?.length
+      ? (Array.isArray(config.kpi_cards) ? config.kpi_cards.map(c => c.key || c) : JSON.parse(config.kpi_cards))
+      : DEFAULT_KPI_KEYS;
+
+    // Sort: active first in order, then inactive
+    const orderedActive   = active.map(k => KPI_CATALOG.find(c => c.key === k)).filter(Boolean);
+    const orderedInactive = KPI_CATALOG.filter(c => !active.includes(c.key));
+    const all = [...orderedActive, ...orderedInactive];
+
+    container.innerHTML = all.map(cfg => `
+      <div class="kpi-sort-item flex items-center gap-3 p-3 rounded-xl border border-gray-100 bg-white hover:bg-gray-50 transition cursor-grab active:cursor-grabbing"
+           data-key="${cfg.key}">
+        <i class="fas fa-grip-vertical text-gray-300 text-xs flex-shrink-0"></i>
+        <span class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0" style="background:${cfg.color}18">
+          <i class="fas ${cfg.icon} text-[10px]" style="color:${cfg.color}"></i>
+        </span>
+        <span class="text-xs font-semibold text-gray-700 flex-1">${cfg.label}</span>
+        <label class="relative inline-flex items-center cursor-pointer">
+          <input type="checkbox" class="kpi-check sr-only" data-key="${cfg.key}" ${active.includes(cfg.key) ? 'checked' : ''}>
+          <div class="kpi-toggle w-9 h-5 rounded-full transition-colors ${active.includes(cfg.key) ? 'bg-blue-600' : 'bg-gray-200'}">
+            <div class="kpi-knob w-3.5 h-3.5 bg-white rounded-full shadow transition-transform mt-0.5 ${active.includes(cfg.key) ? 'translate-x-4' : 'translate-x-0.5'}"></div>
+          </div>
+        </label>
       </div>
-    `;
+    `).join('');
+
+    // Wire toggle visual feedback
+    container.querySelectorAll('.kpi-check').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const toggle = cb.closest('.kpi-sort-item').querySelector('.kpi-toggle');
+        const knob   = cb.closest('.kpi-sort-item').querySelector('.kpi-knob');
+        if (cb.checked) {
+          toggle.classList.replace('bg-gray-200','bg-blue-600');
+          knob.classList.replace('translate-x-0.5','translate-x-4');
+        } else {
+          toggle.classList.replace('bg-blue-600','bg-gray-200');
+          knob.classList.replace('translate-x-4','translate-x-0.5');
+        }
+      });
+    });
+
+    // Simple drag-and-drop for reordering
+    AdsView._initSortable(container);
+  },
+
+  _initSortable: (container) => {
+    let dragSrc = null;
+
+    container.querySelectorAll('.kpi-sort-item').forEach(item => {
+      item.addEventListener('dragstart', e => {
+        dragSrc = item;
+        item.style.opacity = '0.4';
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      item.addEventListener('dragend', () => { item.style.opacity = '1'; });
+      item.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+      item.addEventListener('drop', e => {
+        e.preventDefault();
+        if (dragSrc !== item) {
+          const items = [...container.querySelectorAll('.kpi-sort-item')];
+          const srcIdx = items.indexOf(dragSrc);
+          const tgtIdx = items.indexOf(item);
+          if (srcIdx < tgtIdx) item.after(dragSrc);
+          else item.before(dragSrc);
+        }
+      });
+      item.setAttribute('draggable', 'true');
+    });
+  },
+
+  _saveConfig: async () => {
+    const brandId = document.getElementById('brandFilter').value;
+    if (!brandId || brandId === 'all') return;
+
+    const conversionTypes  = [...document.querySelectorAll('.action-check:checked')].map(cb => cb.value);
+    const kpiCards         = [...document.querySelectorAll('.kpi-sort-item')]
+      .filter(el => el.querySelector('.kpi-check')?.checked)
+      .map(el => ({ key: el.dataset.key }));
+    const showMonthlyChart = document.getElementById('monthlyChartToggle')?.checked !== false;
+
+    if (!kpiCards.length) { alert('Selecciona al menos una KPI card.'); return; }
+
+    const btn = document.getElementById('configSave');
+    btn.disabled = true;
+    btn.textContent = 'Guardando...';
+
+    try {
+      await fetch(`/meta-metrics/brands/${brandId}/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          conversion_action_types: conversionTypes,
+          kpi_cards: kpiCards,
+          show_monthly_chart: showMonthlyChart,
+        }),
+      });
+      AdsView._closeConfig();
+      AdsView._loadReport({ sync: false });
+    } catch (e) {
+      alert('Error guardando configuración. Intenta de nuevo.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Guardar';
+    }
+  },
+
+  // ── HELPERS ───────────────────────────────────────────────────────────────
+  _show: (id) => {
+    ['rptSpinner','rptNoAccounts','rptNoData','rptUnconfigured','rptContent']
+      .forEach(s => document.getElementById(s)?.classList.add('hidden'));
+    document.getElementById(id)?.classList.remove('hidden');
   },
 };

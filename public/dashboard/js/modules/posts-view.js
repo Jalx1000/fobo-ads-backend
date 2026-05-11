@@ -163,7 +163,7 @@ export const PostsView = {
             const countEl = document.getElementById('postsCount');
             if (countEl) countEl.innerText = `${total} publicaciones`;
 
-        if (!append && total === 0 && clientSelect.value) {
+            if (!append && total === 0 && clientSelect.value) {
                 PostsView._renderEmptyState(clientSelect.value, startInput.value, endInput?.value || '');
             } else {
                 PostsView._renderPosts(posts, append);

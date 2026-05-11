@@ -71,6 +71,11 @@ export const createApp = async (): Promise<Application> => {
   app.get('/meta-metrics/geo', metaMetricsController.geo);
   app.get('/meta-metrics/devices', metaMetricsController.devices);
   app.post('/meta-metrics/sync', metaMetricsController.sync);
+  app.get('/meta-metrics/adsets', metaMetricsController.getAdsets);
+  app.get('/meta-metrics/ads', metaMetricsController.getAds);
+  app.get('/meta-metrics/brands/:brandId/config', metaMetricsController.getConfig);
+  app.post('/meta-metrics/brands/:brandId/config', metaMetricsController.saveConfig);
+  app.get('/meta-metrics/brands/:brandId/actions', metaMetricsController.getAvailableActions);
 
   // Meta OAuth (por marca)
   app.get('/meta/auth', metaAuthController.login);

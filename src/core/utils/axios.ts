@@ -2,10 +2,10 @@ import axios from 'axios';
 import axiosRetry from 'axios-retry';
 import { logger } from './logger';
 
-export const createAxiosClient = (baseURL: string) => {
+export const createAxiosClient = (baseURL: string, timeout = 10000) => {
   const client = axios.create({
     baseURL,
-    timeout: 10000,
+    timeout,
   });
 
   axiosRetry(client, {

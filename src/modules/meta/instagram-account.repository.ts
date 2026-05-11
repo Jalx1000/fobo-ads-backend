@@ -21,11 +21,11 @@ export class InstagramAccountRepository {
     return prisma.$executeRaw`
       INSERT INTO "instagram_accounts" (
         "id", "brandId", "meta_account_id", "ig_user_id", "username", "display_name",
-        "profile_picture_url", "access_token", "scope", "source", "expires_at"
+        "profile_picture_url", "access_token", "scope", "source", "expires_at", "updated_at"
       ) VALUES (
         ${id}, ${data.brandId ?? null}, ${data.meta_account_id ?? null}, ${data.ig_user_id},
         ${data.username ?? null}, ${data.display_name ?? null}, ${data.profile_picture_url ?? null},
-        ${data.access_token}, ${data.scope ?? null}, ${data.source ?? 'meta'}, ${data.expires_at ?? null}
+        ${data.access_token}, ${data.scope ?? null}, ${data.source ?? 'meta'}, ${data.expires_at ?? null}, NOW()
       )
       ON CONFLICT ("ig_user_id") DO UPDATE SET
         "brandId" = EXCLUDED."brandId",
