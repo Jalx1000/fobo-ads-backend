@@ -33,8 +33,7 @@ const ISO2_TO_TOPO_ID = {
   JP:392,CN:156,IN:356,KR:410,ZA:710,NG:566,EG:818,AE:784,
 };
 
-// ─── GridStack instance + ApexCharts registry ────────────────────────────────
-let _grid = null;
+// ─── ApexCharts registry ──────────────────────────────────────────────────────
 let _apexSpend = null;
 let _apexPlatform = null;
 let _apexMonthly = null;
@@ -151,8 +150,8 @@ export const AdsView = {
           </div>
         </div>
 
-        <!-- KPI GridStack -->
-        <div class="grid-stack" id="kpiGrid"></div>
+        <!-- KPI Cards -->
+        <div id="kpiGrid" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(180px, 1fr))"></div>
 
         <!-- Monthly chart -->
         <div id="monthlyChartWrap" class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
@@ -397,7 +396,7 @@ export const AdsView = {
     }
     document.getElementById('btnPdf').classList.remove('hidden');
 
-    // Build KPI grid with GridStack
+    // Build KPI cards
     AdsView._buildKpiGrid(kpiKeys, summary);
 
     // Charts with ApexCharts
@@ -418,61 +417,34 @@ export const AdsView = {
     AdsView._show('rptContent');
   },
 
-  // ── KPI GRID (GridStack) ─────────────────────────────────────────────────
+  // ── KPI GRID (plain CSS grid — no GridStack) ─────────────────────────────
   _buildKpiGrid: (kpiKeys, summary) => {
-    // Destroy previous instance cleanly
-    if (_grid) { _grid.destroy(true); _grid = null; }
+    const container = document.getElementById('kpiGrid');
+    if (!container) return;
+    container.innerHTML = '';
 
-    // Replace container to avoid stale GridStack state
-    const old = document.getElementById('kpiGrid');
-    const container = document.createElement('div');
-    container.id = 'kpiGrid';
-    container.className = 'grid-stack';
-    old.replaceWith(container);
-
-    // Calculate card width to fill 12 columns evenly
-    const count  = kpiKeys.filter(k => KPI_CATALOG.find(c => c.key === k)).length;
-    const perRow = count <= 3 ? count : count <= 6 ? Math.ceil(count / 2) : 4;
-    const cardW  = Math.floor(12 / perRow);
-
-    const widgets = kpiKeys
+    kpiKeys
       .map(key => KPI_CATALOG.find(c => c.key === key))
       .filter(Boolean)
-      .map(cfg => {
+      .forEach(cfg => {
         const value   = summary[cfg.key] ?? 0;
         const display = fmt[cfg.fmt] ? fmt[cfg.fmt](value) : value;
-        return { cfg, display };
-      });
 
-    // Init first, then add items — avoids coordinate conflicts
-    _grid = GridStack.init({
-      column:      12,
-      cellHeight:  80,
-      margin:      8,
-      animate:     false,
-      float:       false,
-      disableResize: true,
-    }, container);
-
-    widgets.forEach(({ cfg, display }) => {
-      const el = document.createElement('div');
-      el.innerHTML = `
-        <div class="grid-stack-item-content">
-          <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 h-full flex flex-col justify-between hover:shadow-md transition-shadow">
-            <div class="flex items-center justify-between">
-              <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">${cfg.label}</span>
-              <span class="w-8 h-8 rounded-xl flex items-center justify-center" style="background:${cfg.color}18">
-                <i class="fas ${cfg.icon} text-xs" style="color:${cfg.color}"></i>
-              </span>
-            </div>
-            <div class="mt-3">
-              <div class="text-2xl font-black text-gray-900">${display}</div>
-            </div>
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-2xl border border-gray-100 shadow-sm p-5 flex flex-col justify-between hover:shadow-md transition-shadow';
+        card.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">${cfg.label}</span>
+            <span class="w-8 h-8 rounded-xl flex items-center justify-center" style="background:${cfg.color}18">
+              <i class="fas ${cfg.icon} text-xs" style="color:${cfg.color}"></i>
+            </span>
           </div>
-        </div>
-      `;
-      _grid.addWidget(el, { w: cardW, h: 2, minW: 2 });
-    });
+          <div class="mt-4">
+            <div class="text-2xl font-black text-gray-900">${display}</div>
+          </div>
+        `;
+        container.appendChild(card);
+      });
   },
 
   // ── APEX: Inversión diaria ────────────────────────────────────────────────
@@ -482,7 +454,6 @@ export const AdsView = {
 
     // Build daily spend from byBrand or summary — use byPlatform for series
     const byPlatform = data.byPlatform || [];
-    const platforms  = [...new Set(byPlatform.map(p => p.platform))];
     const labels     = byPlatform.length ? byPlatform.map(p => p.platform) : ['Total'];
     const spendData  = byPlatform.length ? byPlatform.map(p => +(p.spend||0).toFixed(2)) : [+(data.summary.spend||0).toFixed(2)];
 
@@ -979,18 +950,16 @@ export const AdsView = {
       return;
     }
 
-    const btn  = document.getElementById('btnPdf');
-    const icon = document.getElementById('pdfIcon');
+    const btn = document.getElementById('btnPdf');
     btn.disabled = true;
     btn.innerHTML = '<i class="fas fa-spinner fa-spin text-xs mr-1"></i> Generando PDF...';
 
     // Elements to hide during PDF generation
     const hideSelectors = ['#btnSync','#btnConfig','#btnPdf','#syncBadge','.expand-btn','.expand-adset-btn'];
-    const hidden = hideSelectors.map(sel => {
-      const els = document.querySelectorAll(sel);
-      els.forEach(el => { el._origDisplay = el.style.display; el.style.display = 'none'; });
-      return els;
-    }).flat();
+    const hidden = hideSelectors.flatMap(sel =>
+      [...document.querySelectorAll(sel)]
+    );
+    hidden.forEach(el => { el._origDisplay = el.style.display; el.style.display = 'none'; });
 
     // Collapse all expanded adsets/ads rows before capture
     document.querySelectorAll('.adset-container, .ads-container').forEach(r => r.classList.add('hidden'));
