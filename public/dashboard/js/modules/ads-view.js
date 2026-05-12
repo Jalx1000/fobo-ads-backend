@@ -93,6 +93,10 @@ export const AdsView = {
           class="hidden px-5 py-2 border-2 border-blue-600 text-blue-600 text-sm font-bold rounded-xl hover:bg-blue-50 transition flex items-center gap-2">
           <i class="fas fa-sliders-h text-xs"></i> Editar Informe
         </button>
+        <button id="btnPdf"
+          class="hidden px-5 py-2 border-2 border-gray-200 text-gray-600 text-sm font-bold rounded-xl hover:bg-gray-50 transition flex items-center gap-2">
+          <i class="fas fa-file-pdf text-xs text-red-500" id="pdfIcon"></i> Descargar PDF
+        </button>
         <div id="syncBadge" class="hidden ml-auto flex items-center gap-1 text-xs font-bold text-green-600 bg-green-50 px-3 py-1 rounded-full border border-green-200">
           <i class="fas fa-sync-alt text-[10px]"></i> Datos actualizados
         </div>
@@ -292,6 +296,7 @@ export const AdsView = {
 
     document.getElementById('btnSync').addEventListener('click', () => AdsView._loadReport({ sync: true }));
     document.getElementById('btnConfig').addEventListener('click', AdsView._openConfig);
+    document.getElementById('btnPdf').addEventListener('click', AdsView._downloadPdf);
     document.getElementById('btnConfigureNow')?.addEventListener('click', AdsView._openConfig);
     document.getElementById('configClose').addEventListener('click', AdsView._closeConfig);
     document.getElementById('configOverlay').addEventListener('click', AdsView._closeConfig);
@@ -386,10 +391,11 @@ export const AdsView = {
       kpiKeys = config.kpi_cards.map(c => c.key || c).filter(Boolean);
     }
 
-    // Show/hide config button
+    // Show/hide config + PDF buttons
     if (brandId && brandId !== 'all') {
       document.getElementById('btnConfig').classList.remove('hidden');
     }
+    document.getElementById('btnPdf').classList.remove('hidden');
 
     // Build KPI grid with GridStack
     AdsView._buildKpiGrid(kpiKeys, summary);
@@ -414,29 +420,43 @@ export const AdsView = {
 
   // ── KPI GRID (GridStack) ─────────────────────────────────────────────────
   _buildKpiGrid: (kpiKeys, summary) => {
-    if (_grid) { _grid.destroy(false); _grid = null; }
+    // Destroy previous instance cleanly
+    if (_grid) { _grid.destroy(true); _grid = null; }
 
-    const container = document.getElementById('kpiGrid');
-    container.innerHTML = '';
+    // Replace container to avoid stale GridStack state
+    const old = document.getElementById('kpiGrid');
+    const container = document.createElement('div');
+    container.id = 'kpiGrid';
+    container.className = 'grid-stack';
+    old.replaceWith(container);
 
-    // GridStack needs children with gs-w / gs-h attributes
-    const cols = Math.min(kpiKeys.length, 6);
-    const cardW = Math.max(1, Math.floor(12 / cols));
+    // Calculate card width to fill 12 columns evenly
+    const count  = kpiKeys.filter(k => KPI_CATALOG.find(c => c.key === k)).length;
+    const perRow = count <= 3 ? count : count <= 6 ? Math.ceil(count / 2) : 4;
+    const cardW  = Math.floor(12 / perRow);
 
-    kpiKeys.forEach((key, i) => {
-      const cfg = KPI_CATALOG.find(c => c.key === key);
-      if (!cfg) return;
+    const widgets = kpiKeys
+      .map(key => KPI_CATALOG.find(c => c.key === key))
+      .filter(Boolean)
+      .map(cfg => {
+        const value   = summary[cfg.key] ?? 0;
+        const display = fmt[cfg.fmt] ? fmt[cfg.fmt](value) : value;
+        return { cfg, display };
+      });
 
-      const value = summary[key] ?? 0;
-      const display = fmt[cfg.fmt] ? fmt[cfg.fmt](value) : value;
+    // Init first, then add items — avoids coordinate conflicts
+    _grid = GridStack.init({
+      column:      12,
+      cellHeight:  80,
+      margin:      8,
+      animate:     false,
+      float:       false,
+      disableResize: true,
+    }, container);
 
-      const item = document.createElement('div');
-      item.className = 'grid-stack-item';
-      item.setAttribute('gs-w', String(cardW));
-      item.setAttribute('gs-h', '2');
-      item.setAttribute('gs-x', String((i % cols) * cardW));
-      item.setAttribute('gs-y', String(Math.floor(i / cols) * 2));
-      item.innerHTML = `
+    widgets.forEach(({ cfg, display }) => {
+      const el = document.createElement('div');
+      el.innerHTML = `
         <div class="grid-stack-item-content">
           <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 h-full flex flex-col justify-between hover:shadow-md transition-shadow">
             <div class="flex items-center justify-between">
@@ -451,16 +471,8 @@ export const AdsView = {
           </div>
         </div>
       `;
-      container.appendChild(item);
+      _grid.addWidget(el, { w: cardW, h: 2, minW: 2 });
     });
-
-    _grid = GridStack.init({
-      column: 12,
-      cellHeight: 70,
-      margin: 8,
-      disableResize: false,
-      animate: true,
-    }, container);
   },
 
   // ── APEX: Inversión diaria ────────────────────────────────────────────────
@@ -957,6 +969,75 @@ export const AdsView = {
     } finally {
       btn.disabled = false;
       btn.textContent = 'Guardar';
+    }
+  },
+
+  // ── PDF DOWNLOAD ──────────────────────────────────────────────────────────
+  _downloadPdf: async () => {
+    if (typeof html2pdf === 'undefined') {
+      alert('La librería de PDF no está disponible. Recarga la página e intenta de nuevo.');
+      return;
+    }
+
+    const btn  = document.getElementById('btnPdf');
+    const icon = document.getElementById('pdfIcon');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin text-xs mr-1"></i> Generando PDF...';
+
+    // Elements to hide during PDF generation
+    const hideSelectors = ['#btnSync','#btnConfig','#btnPdf','#syncBadge','.expand-btn','.expand-adset-btn'];
+    const hidden = hideSelectors.map(sel => {
+      const els = document.querySelectorAll(sel);
+      els.forEach(el => { el._origDisplay = el.style.display; el.style.display = 'none'; });
+      return els;
+    }).flat();
+
+    // Collapse all expanded adsets/ads rows before capture
+    document.querySelectorAll('.adset-container, .ads-container').forEach(r => r.classList.add('hidden'));
+
+    const brandName = document.getElementById('rptBrandName')?.textContent || 'Informe';
+    const period    = document.getElementById('rptPeriodLabel')?.textContent || '';
+    const start     = document.getElementById('rptStart')?.value || '';
+    const end       = document.getElementById('rptEnd')?.value   || '';
+    const filename  = `${brandName.replace(/\s+/g,'-')}_${start}_${end}.pdf`;
+
+    const content = document.getElementById('rptContent');
+    if (!content) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-file-pdf text-xs text-red-500"></i> Descargar PDF'; return; }
+
+    // Inject a PDF header with logo + brand + period
+    const header = document.createElement('div');
+    header.id = 'pdf-header';
+    header.style.cssText = 'padding:20px 0 16px;border-bottom:2px solid #3b82f6;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between;';
+    header.innerHTML = `
+      <div>
+        <div style="font-size:18px;font-weight:900;color:#1e293b;">${brandName}</div>
+        <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${period}</div>
+      </div>
+      <div style="font-size:10px;color:#94a3b8;text-align:right;">
+        Generado el ${new Date().toLocaleDateString('es-BO',{day:'2-digit',month:'long',year:'numeric'})}<br>
+        <span style="color:#3b82f6;font-weight:700;">FOBO Metrics</span>
+      </div>
+    `;
+    content.prepend(header);
+
+    try {
+      await html2pdf()
+        .set({
+          margin:      [8, 8, 8, 8],
+          filename,
+          image:       { type: 'jpeg', quality: 0.95 },
+          html2canvas: { scale: 2, useCORS: true, allowTaint: true, logging: false },
+          jsPDF:       { unit: 'mm', format: 'a4', orientation: 'portrait' },
+          pagebreak:   { mode: ['avoid-all', 'css'] },
+        })
+        .from(content)
+        .save();
+    } finally {
+      // Restore hidden elements
+      hidden.forEach(el => { el.style.display = el._origDisplay || ''; });
+      header.remove();
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-file-pdf text-xs text-red-500"></i> Descargar PDF';
     }
   },
 
