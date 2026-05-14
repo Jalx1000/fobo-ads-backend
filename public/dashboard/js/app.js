@@ -7,6 +7,7 @@ import { TiktokAdsView } from './modules/tiktok-ads-view.js';
 import { BrandsView } from './modules/brands-view.js';
 import { AccountsView } from './modules/accounts-view.js';
 import { AnalyticsView } from './modules/analytics-view.js';
+import { InformeView } from './modules/informe-view.js';
 
 class App {
     constructor() {
@@ -18,6 +19,7 @@ class App {
             '/marcas': BrandsView,
             '/cuentas': AccountsView,
             '/analytics': AnalyticsView,
+            '/informe': InformeView,
         }, 'viewContainer');
         
         this.charts = { main: null, organic: null };

@@ -57,12 +57,48 @@ model TiktokBusinessMetric {
   cpm             Float    @default(0)
   spend           Float    @default(0)
   conversions     Int      @default(0)
-  engagements     Int      @default(0) // likes + comments + shares + follows + profile_visits (TikTok)
+  engagements     Int      @default(0)
   cost_per_result Float    @default(0)
+  // Video engagement
+  video_plays          Int      @default(0)
+  video_watched_2s     Int      @default(0)
+  video_watched_6s     Int      @default(0)
+  video_views_p25      Int      @default(0)
+  video_views_p50      Int      @default(0)
+  video_views_p75      Int      @default(0)
+  video_views_p100     Int      @default(0)
+  average_video_play   Float    @default(0)
+  // Audience & profile
+  frequency            Float    @default(0)
+  profile_visits       Int      @default(0)
+  followers_gained     Int      @default(0)
+  likes                Int      @default(0)
+  comments             Int      @default(0)
+  shares               Int      @default(0)
   createdAt       DateTime @default(now()) @map("created_at")
 
   @@unique([client, date, campaign, adset, ad, ad_id], name: "tiktok_business_metric_unique_constraint")
   @@map("tiktok_business_metrics")
+}
+
+model TiktokBusinessDemographic {
+  id            String   @id @default(uuid())
+  advertiser_id String
+  brandId       String?
+  date          String   // 'YYYY-MM-DD'
+  dimension     String   // 'age' | 'gender' | 'country'
+  value         String   // '18-24' | 'MALE' | 'BO'
+  impressions   Int      @default(0)
+  spend         Float    @default(0)
+  clicks        Int      @default(0)
+  conversions   Int      @default(0)
+  reach         Int      @default(0)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@unique([advertiser_id, date, dimension, value], name: "tiktok_demographic_unique")
+  @@index([advertiser_id, date])
+  @@index([brandId])
+  @@map("tiktok_business_demographics")
 }
 
 model MetaMetric {
@@ -137,6 +173,7 @@ model OrganicMetric {
 
 model TiktokAccount {
   open_id            String   @id
+  brandId            String?
   client             String?  // Cliente asociado (multi-tenant). Nullable para cuentas ya vinculadas antes del campo.
   display_name       String?  // From user.info.basic
   avatar_url         String?  @db.Text
@@ -155,8 +192,10 @@ model TiktokAccount {
   updatedAt          DateTime @updatedAt      @map("updated_at")
 
   snapshots          TiktokDailySnapshot[]
+  brand              Brand?    @relation("BrandTiktokAccounts", fields: [brandId], references: [id], onDelete: SetNull)
 
   @@index([client])
+  @@index([brandId])
   @@map("tiktok_accounts")
 }
 
@@ -249,8 +288,11 @@ model Brand {
   instagramAccounts InstagramAccount[] @relation("BrandInstagramAccounts")
   metaAdAccounts MetaAdAccount[] @relation("BrandMetaAdAccounts")
   socialAccounts SocialAccount[] @relation("BrandSocialAccounts")
+  tiktokAccounts         TiktokAccount[] @relation("BrandTiktokAccounts")
   tiktokBusinessAccounts TiktokBusinessAccount[] @relation("BrandTiktokBusinessAccounts")
   reportConfig   BrandReportConfig?
+  reportGoals    ReportGoal[]
+  reportAnalyses ReportAnalysis[]
 
   @@map("brands")
 }
@@ -457,4 +499,43 @@ model Post {
 
   @@index([client, source, type, status, published_at])
   @@map("posts")
+}
+
+model ReportGoal {
+  id                      Int      @id @default(autoincrement())
+  brandId                 String
+  period                  String   // "YYYY-MM"
+  budget                  Float    @default(0)
+  leads                   Int      @default(0)
+  impressions             Int      @default(0)
+  reach                   Int      @default(0)
+  interactions            Int      @default(0)
+  tiktok_views            Int      @default(0)
+  tiktok_followers        Int      @default(0)
+  tiktok_ads_leads        Int      @default(0)
+  tiktok_ads_impressions  Int      @default(0)
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt      @map("updated_at")
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([brandId, period])
+  @@map("report_goals")
+}
+
+model ReportAnalysis {
+  id           Int      @id @default(autoincrement())
+  brandId      String
+  period       String   // "YYYY-MM"
+  section      String   // "executive" | "meta" | "tiktok" | "tiktokAds" | "recommendations"
+  content      String   @db.Text
+  data_hash    String
+  generated_at DateTime @default(now())
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt      @map("updated_at")
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([brandId, period, section])
+  @@map("report_analyses")
 }

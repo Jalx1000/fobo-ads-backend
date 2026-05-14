@@ -294,4 +294,42 @@ export class ApiService {
         }
         return res.json();
     }
+
+    static async fetchReport(brandId, period) {
+        const res = await fetch(`/reports/${encodeURIComponent(brandId)}?period=${period}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async fetchReportGoals(brandId, period) {
+        const res = await fetch(`/reports/${encodeURIComponent(brandId)}/goals?period=${period}`);
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || `Error ${res.status}`);
+        }
+        return res.json();
+    }
+
+    static async saveReportGoals(brandId, period, data) {
+        const res = await fetch(`/reports/${encodeURIComponent(brandId)}/goals`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ period, ...data }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
+        return json;
+    }
+
+    static async analyzeReport(brandId, period) {
+        const res = await fetch(`/reports/${encodeURIComponent(brandId)}/analyze?period=${period}`, {
+            method: 'POST',
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
+        return json;
+    }
 }

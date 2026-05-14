@@ -18,6 +18,7 @@ import { MetricsGeoController } from './modules/metrics/metrics.geo.controller';
 import { PostsController } from './modules/posts/posts.controller';
 import { GoogleAuthController } from './modules/google/google.auth.controller';
 import { GoogleMetricsController } from './modules/google-metrics/google-metrics.controller';
+import { ReportsController } from './modules/reports/reports.controller';
 import { connectDB } from './core/database/prisma.service';
 
 export const createApp = async (): Promise<Application> => {
@@ -170,13 +171,19 @@ export const createApp = async (): Promise<Application> => {
   // Servir el Dashboard para cualquier ruta que no sea de API
   const dashboardPath = path.join(__dirname, '../public/dashboard/index.html');
   
-  app.get(['/', '/ads', '/publicaciones', '/tiktok', '/tiktok-ads', '/marcas', '/cuentas'], (req, res) => {
+  // Reports
+  app.get('/reports/:brandId', ReportsController.getReport);
+  app.get('/reports/:brandId/goals', ReportsController.getGoals);
+  app.post('/reports/:brandId/goals', ReportsController.saveGoals);
+  app.post('/reports/:brandId/analyze', ReportsController.analyze);
+
+  app.get(['/', '/ads', '/publicaciones', '/tiktok', '/tiktok-ads', '/marcas', '/cuentas', '/informe', '/analytics'], (req, res) => {
     res.sendFile(dashboardPath);
   });
 
   // Redirección de seguridad para rutas desconocidas al dashboard
   app.use((req, res, next) => {
-    if (!req.path.startsWith('/metrics') && !req.path.startsWith('/meta') && !req.path.startsWith('/tiktok') && !req.path.startsWith('/auth') && !req.path.startsWith('/google') && !req.path.startsWith('/google-metrics') && !req.path.startsWith('/accounts') && !req.path.startsWith('/brands') && !req.path.startsWith('/posts')) {
+    if (!req.path.startsWith('/metrics') && !req.path.startsWith('/meta') && !req.path.startsWith('/tiktok') && !req.path.startsWith('/auth') && !req.path.startsWith('/google') && !req.path.startsWith('/google-metrics') && !req.path.startsWith('/accounts') && !req.path.startsWith('/brands') && !req.path.startsWith('/posts') && !req.path.startsWith('/reports')) {
       return res.status(200).sendFile(dashboardPath);
     }
     next();
