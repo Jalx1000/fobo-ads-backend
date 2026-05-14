@@ -1,8 +1,8 @@
 # Migration Status — FOBO Ads NestJS
 
 **Versión Express (producción):** v1.x.x  
-**Versión NestJS (en desarrollo):** —  
-**Rama activa:** — (pendiente crear `nestjs/migration`)  
+**Versión NestJS (en desarrollo):** v2.0.0-alpha.1  
+**Rama activa:** `nestjs/w1/infra-scaffold`  
 **Última actualización:** 2026-05-14
 
 ---
@@ -11,7 +11,7 @@
 
 | Semana | Rama | Estado | Tag | Fecha |
 |--------|------|--------|-----|-------|
-| S1 — Infra + Scaffold | `nestjs/w1/infra-scaffold` | ⏳ Pendiente | — | — |
+| S1 — Infra + Scaffold | `nestjs/w1/infra-scaffold` | ✅ Completado | v2.0.0-alpha.1 | 2026-05-14 |
 | S2 — Core Module | `nestjs/w2/core-module` | ⏳ Pendiente | — | — |
 | S3 — Auth + Users | `nestjs/w3/auth-users` | ⏳ Pendiente | — | — |
 | S3 — Brands + Metrics | `nestjs/w3/brands-metrics` | ⏳ Pendiente | — | — |
@@ -30,7 +30,7 @@
 
 | Módulo | Migrado | Tests | Cache | Queue | Roles |
 |--------|---------|-------|-------|-------|-------|
-| Core/Infra | ⏳ | — | — | — | — |
+| Core/Infra | 🔄 | — | — | — | — |
 | Auth | ⏳ | — | — | — | — |
 | Users | ⏳ | — | — | — | — |
 | Brands | ⏳ | — | ⏳ | — | ⏳ |
@@ -58,8 +58,8 @@
 | Componente | Estado | Notas |
 |---|---|---|
 | Redis en Easypanel | ⏳ Pendiente | Semana 1 — DevOps |
-| Rama `nestjs/migration` creada | ⏳ Pendiente | Semana 1 — Backend |
-| `/nest` scaffold NestJS | ⏳ Pendiente | Semana 1 — Backend |
+| Rama `nestjs/migration` creada | ✅ Completado | Semana 1 — Backend |
+| `/nest` scaffold NestJS | ✅ Completado | Semana 1 — Backend |
 | PR Template en `.github/` | ⏳ Pendiente | Semana 1 — Backend |
 | CHANGELOG.md inicializado | ⏳ Pendiente | Semana 1 — Backend |
 | Staging en Easypanel | ⏳ Pendiente | Semana 8 — DevOps |
