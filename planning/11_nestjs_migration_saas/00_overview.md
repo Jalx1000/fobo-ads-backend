@@ -15,6 +15,7 @@
 | 06 | `06_cronograma.md` | Fases, semanas, equipos y criterios de salida |
 | 07 | `07_infra_devops.md` | Docker, variables de entorno, Easypanel |
 | 08 | `08_seguridad.md` | Guards, throttling, API keys, audit log |
+| 09 | `09_branching_versionado.md` | Estrategia de ramas, SemVer, Conventional Commits, PR template, CHANGELOG |
 
 ---
 
