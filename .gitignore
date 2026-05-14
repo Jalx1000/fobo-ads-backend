@@ -6,3 +6,5 @@ node_modules/*
 
 /generated/prisma
 /dist/*
+nest/node_modules/
+nest/dist/
